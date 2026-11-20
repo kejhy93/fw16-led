@@ -1,0 +1,81 @@
+"""fw16led - effects for the Framework 16 LED Matrix input modules.
+
+    fw16led rain [--density 1.0] [--speed 1.0]
+    fw16led christmas [--snow 1.0]
+    fw16led life [--speed 10] [--pattern acorn]
+    fw16led off
+
+Shared options (after the effect name): --fps, --brightness, --swap, --port.
+"""
+import argparse
+import signal
+import sys
+import time
+
+from .effects import EFFECTS
+from .panels import Display, find_panels
+
+
+def build_parser():
+    ap = argparse.ArgumentParser(prog="fw16led", description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="effect", required=True, metavar="EFFECT")
+
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--brightness", type=int, help="global module brightness 0-255")
+    common.add_argument("--swap", action="store_true", help="swap left/right module order")
+    common.add_argument("--port", action="append",
+                        help="serial device, repeat for left then right (default: auto-detect)")
+
+    for cls in EFFECTS.values():
+        p = sub.add_parser(cls.name, help=cls.help, description=cls.help, parents=[common])
+        p.add_argument("--fps", type=float, help="frames per second")
+        cls.add_args(p)
+        p.set_defaults(**cls.defaults)
+
+    sub.add_parser("off", help="blank the modules", parents=[common])
+    return ap
+
+
+def main(argv=None):
+    args = build_parser().parse_args(argv)
+
+    paths = args.port or find_panels()
+    if not paths:
+        sys.exit("No LED Matrix modules found")
+    if args.swap:
+        paths = paths[::-1]
+    display = Display(paths, args.brightness if args.brightness is not None else 255)
+
+    if args.effect == "off":
+        display.close()
+        return
+
+    effect = EFFECTS[args.effect](display.width, display.height, args)
+
+    running = True
+
+    def stop(*_):
+        nonlocal running
+        running = False
+
+    signal.signal(signal.SIGINT, stop)
+    signal.signal(signal.SIGTERM, stop)
+
+    frame_time = 1.0 / args.fps
+    start = last = time.monotonic()
+    try:
+        while running:
+            now = time.monotonic()
+            effect.update(min(now - last, 0.1))
+            last = now
+            display.show(effect.render(now - start))
+            sleep = frame_time - (time.monotonic() - now)
+            if sleep > 0:
+                time.sleep(sleep)
+    finally:
+        display.close()
+
+
+if __name__ == "__main__":
+    main()

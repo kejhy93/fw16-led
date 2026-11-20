@@ -1,0 +1,152 @@
+#!/usr/bin/env python3
+"""Matrix-style falling code on the Framework 16 LED Matrix modules.
+
+Treats all detected LED Matrix modules as one canvas (9 columns each x 34 rows)
+and streams greyscale frames over USB serial. Stdlib only.
+
+Usage: matrix-rain [--fps 30] [--density 1.0] [--speed 1.0] [--brightness 255] [--swap]
+"""
+import argparse, glob, math, os, random, signal, sys, termios, time, tty
+
+W_PANEL, H = 9, 34
+MAGIC = bytes([0x32, 0xAC])
+CMD_BRIGHTNESS, CMD_SLEEP, CMD_STAGE_COL, CMD_COMMIT = 0x00, 0x03, 0x07, 0x08
+
+
+def find_panels():
+    devs = []
+    for tty_dir in sorted(glob.glob("/sys/class/tty/ttyACM*")):
+        try:
+            with open(os.path.join(tty_dir, "device/../product")) as f:
+                if "LED Matrix" not in f.read():
+                    continue
+        except OSError:
+            continue
+        # sort by physical USB path so left/right ordering is stable across boots
+        devs.append((os.path.realpath(os.path.join(tty_dir, "device")), "/dev/" + os.path.basename(tty_dir)))
+    return [d for _, d in sorted(devs)]
+
+
+def open_panel(path):
+    fd = os.open(path, os.O_RDWR | os.O_NOCTTY)
+    tty.setraw(fd)
+    attrs = termios.tcgetattr(fd)
+    attrs[4] = attrs[5] = termios.B115200
+    termios.tcsetattr(fd, termios.TCSANOW, attrs)
+    return fd
+
+
+def send_frame(fd, cols):
+    """cols: list of 9 lists of 34 ints (0-255).
+
+    The firmware parses one command per USB packet, so every command must be its
+    own write() — batching them into one buffer silently drops most of them.
+    """
+    for x, col in enumerate(cols):
+        os.write(fd, MAGIC + bytes([CMD_STAGE_COL, x]) + bytes(col))
+    os.write(fd, MAGIC + bytes([CMD_COMMIT, 0x00]))
+
+
+class Drop:
+    def __init__(self, speed_mul, initial=False):
+        self.speed = random.uniform(8, 28) * speed_mul      # rows per second
+        self.length = random.randint(5, 22)                  # trail length
+        self.y = random.uniform(-H, H) if initial else random.uniform(-12, -1)
+        self.head_glow = random.uniform(0.85, 1.0)
+
+    def dead(self):
+        return self.y - self.length > H
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--fps", type=float, default=30)
+    ap.add_argument("--density", type=float, default=1.0, help="how often new drops spawn")
+    ap.add_argument("--speed", type=float, default=1.0, help="fall speed multiplier")
+    ap.add_argument("--brightness", type=int, default=255, help="global module brightness 0-255")
+    ap.add_argument("--swap", action="store_true", help="swap left/right panel order")
+    args = ap.parse_args()
+
+    paths = find_panels()
+    if not paths:
+        sys.exit("No LED Matrix modules found")
+    if args.swap:
+        paths.reverse()
+    fds = [open_panel(p) for p in paths]
+    width = W_PANEL * len(fds)
+
+    for fd in fds:
+        os.write(fd, MAGIC + bytes([CMD_SLEEP, 0x00]))  # modules may be asleep: wake them
+    time.sleep(0.1)
+    for fd in fds:
+        os.write(fd, MAGIC + bytes([CMD_BRIGHTNESS, max(0, min(255, args.brightness))]))
+
+    gamma = [round(255 * (i / 255) ** 2.2) for i in range(256)]
+    drops = [[Drop(args.speed, initial=True)] if random.random() < 0.6 else [] for _ in range(width)]
+    # per-pixel "character" flicker: static noise that slowly mutates, like changing glyphs
+    glyph = [[random.uniform(0.55, 1.0) for _ in range(H)] for _ in range(width)]
+
+    running = True
+    def stop(*_):
+        nonlocal running
+        running = False
+    signal.signal(signal.SIGINT, stop)
+    signal.signal(signal.SIGTERM, stop)
+
+    dt_target = 1.0 / args.fps
+    last = time.monotonic()
+    try:
+        while running:
+            now = time.monotonic()
+            dt = min(now - last, 0.1)
+            last = now
+
+            canvas = [[0.0] * H for _ in range(width)]
+            for x in range(width):
+                col_drops = drops[x]
+                for d in col_drops:
+                    d.y += d.speed * dt
+                col_drops[:] = [d for d in col_drops if not d.dead()]
+                # spawn: at most one drop near the top per column at a time
+                if (not col_drops or min(d.y for d in col_drops) > 14) and \
+                        random.random() < 0.9 * args.density * dt:
+                    col_drops.append(Drop(args.speed))
+
+                # mutate glyphs
+                g = glyph[x]
+                for _ in range(2):
+                    if random.random() < 0.5:
+                        g[random.randrange(H)] = random.uniform(0.55, 1.0)
+
+                c = canvas[x]
+                for d in col_drops:
+                    head = int(d.y)
+                    for i in range(d.length + 1):
+                        y = head - i
+                        if 0 <= y < H:
+                            if i == 0:
+                                v = d.head_glow
+                            else:
+                                v = 0.55 * math.exp(-3.2 * i / d.length) * g[y]
+                            if v > c[y]:
+                                c[y] = v
+
+            frame = [[gamma[min(255, int(v * 255))] for v in col] for col in canvas]
+            for p, fd in enumerate(fds):
+                send_frame(fd, frame[p * W_PANEL:(p + 1) * W_PANEL])
+
+            sleep = dt_target - (time.monotonic() - now)
+            if sleep > 0:
+                time.sleep(sleep)
+    finally:
+        blank = [[0] * H for _ in range(W_PANEL)]
+        for fd in fds:
+            try:
+                send_frame(fd, blank)
+                os.close(fd)
+            except OSError:
+                pass
+
+
+if __name__ == "__main__":
+    main()
