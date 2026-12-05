@@ -17,7 +17,8 @@ Screens (pick and order them with --screens):
     bat      battery icon (pulses while charging, blinks when low) and charge %
 
 The discrete GPU is only read while the gpu/temp screen is on, and only if it
-is already awake, so the dashboard never keeps it out of runtime suspend.
+is already awake, so the dashboard never wakes it. While one of those screens is
+shown, polling it every 0.5 s may keep an awake dGPU from suspending.
 """
 import argparse
 import datetime
@@ -162,6 +163,8 @@ class Sensors:
             first = next(iter(t.values()), None)
             if name == "k10temp":
                 cpu.append(t.get("Tctl", first))
+            elif name == "coretemp":
+                cpu.append(t.get("Package id 0", first))
             elif name == "nvme":
                 nvme.append(t.get("Composite", first))
             elif name == "cros_ec":
@@ -180,24 +183,29 @@ class Sensors:
         self.gpu_temp_paths = (gd, True) if self.dgpu else (gi, False)
         self.fan_paths = fans or other_fans
 
-        self.bat_path, self.mains = None, []
+        self.bat_paths, self.mains = [], []
         for ps in sorted(glob.glob("/sys/class/power_supply/*")):
             kind = _read(ps + "/type")
-            if kind == "Battery" and self.bat_path is None and _read(ps + "/present") != "0":
-                self.bat_path = ps
+            # scope=Device marks peripherals (mice, headsets), not system batteries
+            if kind == "Battery" and _read(ps + "/present") != "0" and _read(ps + "/scope") != "Device":
+                self.bat_paths.append(ps)
             elif kind == "Mains":
                 self.mains.append(ps)
 
     def sample(self, dgpu, dt=SAMPLE_EVERY):
         # CPU: busy fraction per thread from /proc/stat deltas
         stat = {}
-        with open("/proc/stat") as f:
-            for line in f:
-                if line.startswith("cpu"):
-                    p = line.split()
-                    vals = [int(v) for v in p[1:9]]
-                    stat[p[0]] = (sum(vals), vals[3] + vals[4])
-        if self._stat:
+        try:
+            with open("/proc/stat") as f:
+                for line in f:
+                    if line.startswith("cpu"):
+                        p = line.split()
+                        vals = [int(v) for v in p[1:9]]
+                        stat[p[0]] = (sum(vals), vals[3] + vals[4])
+        except (OSError, ValueError, IndexError):
+            stat = {}
+        ok = "cpu" in stat  # unreadable: keep the last readings and the old baseline
+        if ok and self._stat:
             def busy(k):
                 t0, i0 = self._stat.get(k, stat[k])
                 t1, i1 = stat[k]
@@ -205,20 +213,27 @@ class Sensors:
             self.cpu_total = busy("cpu")
             self.cores = [busy(k) for k in sorted((k for k in stat if k != "cpu"),
                                                    key=lambda k: int(k[3:]))]
-        self._stat = stat
+        if ok:
+            self._stat = stat
 
         mem = {}
-        with open("/proc/meminfo") as f:
-            for line in f:
-                k, v = line.split(":", 1)
-                mem[k] = int(v.split()[0])
+        try:
+            with open("/proc/meminfo") as f:
+                for line in f:
+                    k, v = line.split(":", 1)
+                    mem[k] = int(v.split()[0])
+        except (OSError, ValueError, IndexError):
+            mem = {}
         if mem.get("MemTotal"):
             self.ram = 1 - mem.get("MemAvailable", 0) / mem["MemTotal"]
-        st = mem.get("SwapTotal", 0)
-        self.swap = (1 - mem.get("SwapFree", 0) / st) if st else None
+            st = mem.get("SwapTotal", 0)
+            self.swap = (1 - mem.get("SwapFree", 0) / st) if st else None
 
-        # Never wake a runtime-suspended dGPU: only read it if it is already active.
-        self.dgpu_awake = bool(self.dgpu) and _read(self.dgpu[1] + "/power/runtime_status") in ("active", None)
+        # Never wake a runtime-suspended dGPU: only read it when it is known to be up.
+        # "unsupported" = runtime PM disabled, so the device is always powered.
+        # An unreadable status is not proof it is awake.
+        self.dgpu_awake = bool(self.dgpu) and \
+            _read(self.dgpu[1] + "/power/runtime_status") in ("active", "unsupported")
         read_d = dgpu and self.dgpu_awake
 
         def hottest(paths):
@@ -237,24 +252,40 @@ class Sensors:
         try:
             with open("/proc/net/dev") as f:
                 for line in f.readlines()[2:]:
-                    name, data = line.split(":", 1)
+                    name, data = line.rsplit(":", 1)  # names may contain ':'
                     if os.path.exists(f"/sys/class/net/{name.strip()}/device"):  # physical NICs only
                         d = data.split()
                         rx += int(d[0])
                         tx += int(d[8])
-        except OSError:
-            pass
-        if self._net and dt > 0:
-            self.rx = max(0, rx - self._net[0]) / dt
-            self.tx = max(0, tx - self._net[1]) / dt
-        self._net = (rx, tx)
+        except (OSError, ValueError, IndexError):
+            rx = None  # keep the old baseline so the next good read isn't a fake burst
+        if rx is not None:
+            if self._net and dt > 0:
+                self.rx = max(0, rx - self._net[0]) / dt
+                self.tx = max(0, tx - self._net[1]) / dt
+            self._net = (rx, tx)
 
-        if self.bat_path:
-            cap = _read_int(self.bat_path + "/capacity")
-            status = _read(self.bat_path + "/status") or ""
-            plugged = status in ("Charging", "Full", "Not charging") or \
-                any(_read(m + "/online") == "1" for m in self.mains)
-            self.bat = None if cap is None else (cap, status == "Charging", plugged)
+        if self.bat_paths:
+            # Combine every pack: charge-weighted capacity, falling back to a plain
+            # average when packs don't report energy/charge.
+            caps, now, full, statuses = [], 0, 0, []
+            for b in self.bat_paths:
+                cap = _read_int(b + "/capacity")
+                if cap is None:
+                    continue
+                caps.append(cap)
+                statuses.append(_read(b + "/status") or "")
+                n = _read_int(b + "/energy_now") or _read_int(b + "/charge_now")
+                f = _read_int(b + "/energy_full") or _read_int(b + "/charge_full")
+                if n is not None and f:
+                    now, full = now + n, full + f
+            if not caps:
+                self.bat = None
+            else:
+                cap = round(100 * now / full) if full and len(caps) > 1 else round(sum(caps) / len(caps))
+                plugged = any(s in ("Charging", "Full", "Not charging") for s in statuses) or \
+                    any(_read(m + "/online") == "1" for m in self.mains)
+                self.bat = (min(100, cap), "Charging" in statuses, plugged)
 
 
 # ---------------------------------------------------------------- screens
@@ -684,6 +715,8 @@ class Dash:
         self.idx = 0
         self.target = self.screens[names[0]]  # the real screen being shown / headed to
         self.cur, self.nxt, self.pending = self.target, None, None
+        if self.titles and self.target.title:  # open on its title card like every other screen
+            self.cur, self.pending = Title(self, self.target.title), self.target
         self.p = self.elapsed = 0.0
         self.since_sample = 0.0
 
@@ -716,7 +749,7 @@ class Dash:
     def update(self, dt):
         self.since_sample += dt
         if self.since_sample >= SAMPLE_EVERY:
-            want_d = isinstance(self.target, (Gpu, Temp))
+            want_d = any(isinstance(s, (Gpu, Temp)) for s in (self.cur, self.nxt))
             self.sensors.sample(want_d, self.since_sample)
             self.since_sample = 0.0
             for cb in self.on_sample:

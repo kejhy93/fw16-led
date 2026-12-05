@@ -25,7 +25,7 @@ Rotates through clock and hardware screens (default brightness 120, 15 s per scr
 | `binary`  | BCD binary clock, hours left, minutes right, seconds bar     |                     |
 | `cpu`     | one bar per thread (8 per panel) with peak dots              | total % / busiest % |
 | `ram`     | liquid tanks: RAM left, swap right                           | RAM % / swap %      |
-| `temp`    | thermometers C=CPU N=NVMe / G=dGPU A=ambient, 30-100 C       | CPU C / GPU C       |
+| `temp`    | thermometers C=CPU N=NVMe / G=GPU A=ambient, 30-100 C        | CPU C / GPU C       |
 | `gpu`     | scrolling load history, I=iGPU left, D=dGPU right            | iGPU % / dGPU %     |
 | `fan`     | rotors spinning at the real fan RPM, with airflow            | RPM/100 per fan     |
 | `net`     | download falls down the left, upload rises on the right      | arrow + B/K/M/G     |
@@ -36,6 +36,10 @@ or above N C, and `--alert-battery N` jumps to `bat` when discharging at or belo
 The dGPU is only read while `gpu` or `temp` is shown, and only if it is already awake,
 so it can still runtime-suspend. (While dash is on those screens, polling may keep an
 awake dGPU from suspending.)
+`G` is the dGPU when there is one, otherwise the iGPU.
+
+dash is laid out for two modules (left half / right half of each screen). With a
+single module only the left half of each screen is shown.
 
 Shared options (after the effect name): `--fps`, `--brightness 0-255`,
 `--swap` (flip left/right), `--port /dev/ttyACMx` (repeat for left then right).

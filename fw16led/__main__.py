@@ -52,8 +52,6 @@ def main(argv=None):
         display.close()
         return
 
-    effect = EFFECTS[args.effect](display.width, display.height, args)
-
     running = True
 
     def stop(*_):
@@ -63,9 +61,11 @@ def main(argv=None):
     signal.signal(signal.SIGINT, stop)
     signal.signal(signal.SIGTERM, stop)
 
-    frame_time = 1.0 / args.fps
-    start = last = time.monotonic()
     try:
+        # inside the try: an effect rejecting its options must still blank the panels
+        effect = EFFECTS[args.effect](display.width, display.height, args)
+        frame_time = 1.0 / args.fps
+        start = last = time.monotonic()
         while running:
             now = time.monotonic()
             effect.update(min(now - last, 0.1))
