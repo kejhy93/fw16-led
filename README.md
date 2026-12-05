@@ -8,8 +8,34 @@ standard library only.
 fw16led rain        [--density 1.0] [--speed 1.0]
 fw16led christmas   [--snow 1.0]
 fw16led life        [--speed 10] [--density 0.3] [--pattern random|glider|rpent|acorn|lwss|pulsar] [--linger 2]
+fw16led dash        [--screens digital,cpu,ram,temp,gpu,binary,fan,net,bat] [--duration 15]
+                    [--transition slide|fade|none] [--no-titles] [--12h]
+                    [--alert-temp 0] [--alert-battery 10]
 fw16led off
 ```
+
+### dash
+
+Rotates through clock and hardware screens (default brightness 120, 15 s per screen). Hardware screens open with a title card
+(CPU, RAM, ...) and show two numbers in the top rows (left | right):
+
+| screen    | shows                                                        | header              |
+|-----------|--------------------------------------------------------------|---------------------|
+| `digital` | big HH (left) and MM (right), seconds bar on the bottom row  |                     |
+| `binary`  | BCD binary clock, hours left, minutes right, seconds bar     |                     |
+| `cpu`     | one bar per thread (8 per panel) with peak dots              | total % / busiest % |
+| `ram`     | liquid tanks: RAM left, swap right                           | RAM % / swap %      |
+| `temp`    | thermometers C=CPU N=NVMe / G=dGPU A=ambient, 30-100 C       | CPU C / GPU C       |
+| `gpu`     | scrolling load history, I=iGPU left, D=dGPU right            | iGPU % / dGPU %     |
+| `fan`     | rotors spinning at the real fan RPM, with airflow            | RPM/100 per fan     |
+| `net`     | download falls down the left, upload rises on the right      | arrow + B/K/M/G     |
+| `bat`     | battery icon (pulses when charging, blinks when low) + %     |                     |
+
+`--screens cpu` keeps a single screen. `--alert-temp N` jumps to `temp` while the CPU is at
+or above N C, and `--alert-battery N` jumps to `bat` when discharging at or below N %.
+The dGPU is only read while `gpu` or `temp` is shown, and only if it is already awake,
+so it can still runtime-suspend. (While dash is on those screens, polling may keep an
+awake dGPU from suspending.)
 
 Shared options (after the effect name): `--fps`, `--brightness 0-255`,
 `--swap` (flip left/right), `--port /dev/ttyACMx` (repeat for left then right).

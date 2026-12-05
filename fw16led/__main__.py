@@ -3,6 +3,7 @@
     fw16led rain [--density 1.0] [--speed 1.0]
     fw16led christmas [--snow 1.0]
     fw16led life [--speed 10] [--pattern acorn]
+    fw16led dash [--screens digital,cpu,ram,temp,gpu,binary,fan,net,bat] [--duration 15]
     fw16led off
 
 Shared options (after the effect name): --fps, --brightness, --swap, --port.
