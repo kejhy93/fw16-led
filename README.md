@@ -23,16 +23,21 @@ Rotates through clock and hardware screens (default brightness 120, 15 s per scr
 |-----------|--------------------------------------------------------------|---------------------|
 | `digital` | big HH (left) and MM (right), seconds bar on the bottom row  |                     |
 | `binary`  | BCD binary clock, hours left, minutes right, seconds bar     |                     |
-| `cpu`     | one bar per thread (8 per panel) with peak dots              | total % / busiest % |
+| `cpu`     | one bar per thread (8 per panel) with peak dots ¹            | total % / busiest % |
 | `ram`     | liquid tanks: RAM left, swap right                           | RAM % / swap %      |
 | `temp`    | thermometers C=CPU N=NVMe / G=GPU A=ambient, 30-100 C        | CPU C / GPU C       |
-| `gpu`     | scrolling load history, I=iGPU left, D=dGPU right            | iGPU % / dGPU %     |
+| `gpu`     | scrolling load history, I=iGPU left, D=dGPU right ²          | iGPU % / dGPU %     |
 | `fan`     | rotors spinning at the real fan RPM, with airflow            | RPM/100 per fan     |
 | `net`     | download falls down the left, upload rises on the right      | arrow + B/K/M/G     |
 | `bat`     | battery icon (pulses when charging, blinks when low) + %     |                     |
 
+¹ More than 16 threads are averaged in neighbouring groups, down to at most 16 bars.
+² The dGPU history only fills while the `gpu` screen is shown (see below), so it starts
+empty on each visit.
+
 `--screens cpu` keeps a single screen. `--alert-temp N` jumps to `temp` while the CPU is at
-or above N C, and `--alert-battery N` jumps to `bat` when discharging at or below N %.
+or above N C, and `--alert-battery N` jumps to `bat` when discharging at or below N %. When the alert
+clears, the screen it interrupted comes back.
 The dGPU is only read while `gpu` or `temp` is shown, and only if it is already awake,
 so it can still runtime-suspend. (While dash is on those screens, polling may keep an
 awake dGPU from suspending.)
@@ -54,7 +59,10 @@ the package from this folder. `matrix-rain` and `christmas-matrix` in
 ## Layout
 
 - `fw16led/panels.py`: device discovery, serial protocol, gamma, multi-panel `Display`
-- `fw16led/effects/`: one module per effect, registered in `effects/__init__.py`
+- `fw16led/effects/`: one module per effect, registered in `effects/__init__.py`.
+  `dash/` is a package: `sensors.py` (/proc and /sys readings), `screens.py`,
+  `draw.py` (canvas helpers) and the scheduler in `__init__.py`
+- `fw16led/font.py`: the 3x5 pixel font shared by the effects
 - `fw16led/__main__.py`: CLI and frame loop
 - `archive/`: the original standalone scripts
 

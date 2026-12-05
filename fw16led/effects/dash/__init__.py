@@ -1,0 +1,138 @@
+"""dash: clocks and live hardware screens that rotate with transitions.
+
+The screens and options are documented in the README ("### dash"); run
+`fw16led dash --help` for the option list.
+
+The discrete GPU is only read while a screen that shows it (gpu, temp) is on the
+panels, and only if it is already awake, so the dashboard never wakes it. While
+one of those screens is shown, polling it every 0.5 s may keep an awake dGPU from
+suspending.
+"""
+import argparse
+
+from .screens import SCREENS, Title
+from .sensors import SAMPLE_EVERY, Sensors
+
+TRANS_TIME = 0.45    # seconds per transition
+TITLE_TIME = 1.0     # seconds a title card is held
+DEFAULT_SCREENS = "digital,cpu,ram,temp,gpu,binary,fan,net,bat"
+
+
+class Dash:
+    name = "dash"
+    help = "rotating clock + system monitor (CPU, RAM, temps, GPU, fans, network, battery)"
+    defaults = {"fps": 30, "brightness": 120}
+
+    @classmethod
+    def add_args(cls, p):
+        p.add_argument("--screens", default=DEFAULT_SCREENS,
+                       help=f"comma-separated rotation from: {', '.join(SCREENS)} "
+                            f"(default: {DEFAULT_SCREENS})")
+        p.add_argument("--duration", type=float, default=15.0, help="seconds per screen (default 15)")
+        p.add_argument("--transition", choices=("slide", "fade", "none"), default="slide",
+                       help="how screens change (default slide)")
+        p.add_argument("--titles", action=argparse.BooleanOptionalAction, default=True,
+                       help="show a title card (CPU, RAM, ...) before each hardware screen")
+        p.add_argument("--12h", dest="twelve", action="store_true", help="12-hour clock")
+        p.add_argument("--alert-temp", type=float, default=0,
+                       help="jump to the temp screen while CPU is at or above this many C (0 = off)")
+        p.add_argument("--alert-battery", type=int, default=10,
+                       help="jump to the battery screen when discharging at or below this %% (0 = off)")
+
+    def __init__(self, width, height, args):
+        self.w, self.h = width, height
+        self.twelve = args.twelve
+        self.duration = max(1.0, args.duration)
+        self.transition = args.transition
+        self.titles = args.titles
+        self.alert_temp, self.alert_battery = args.alert_temp, args.alert_battery
+
+        names = [n.strip() for n in args.screens.split(",") if n.strip()]
+        bad = [n for n in names if n not in SCREENS]
+        if bad or not names:
+            raise SystemExit(f"fw16led dash: unknown screen(s) {', '.join(bad) or '(none)'}; "
+                             f"choose from {', '.join(SCREENS)}")
+        self.sensors = Sensors()
+        self.screens = {n: SCREENS[n](self) for n in set(names) | {"temp", "bat"}}
+        self.order = names
+        self.idx = 0
+        self.target = self.screens[names[0]]  # the real screen being shown / headed to
+        self.cur, self.nxt, self.pending = self.target, None, None
+        if self.titles and self.target.title:  # open on its title card like every other screen
+            self.cur, self.pending = Title(self, self.target.title), self.target
+        self.progress = self.elapsed = 0.0
+        self.since_sample = 0.0
+
+    # -- scheduling
+    def show(self, screen):
+        """Head to `screen`, through its title card if titles are on."""
+        self.target = screen
+        if self.titles and screen.title:
+            self.transition_to(Title(self, screen.title))
+            self.pending = screen
+        else:
+            self.transition_to(screen)
+            self.pending = None
+
+    def transition_to(self, scene):
+        """Start the visual change from the current scene to `scene`."""
+        if self.transition == "none":
+            self.cur, self.nxt = scene, None
+        else:
+            self.nxt, self.progress = scene, 0.0
+        self.elapsed = 0.0
+
+    def alert(self):
+        if self.sensors.cpu_hot(self.alert_temp):
+            return self.screens["temp"]
+        if self.sensors.battery_low(self.alert_battery):
+            return self.screens["bat"]
+        return None
+
+    def update(self, dt):
+        self.since_sample += dt
+        if self.since_sample >= SAMPLE_EVERY:
+            on_panels = (self.cur, self.nxt)
+            self.sensors.sample(any(s is not None and s.wants_dgpu for s in on_panels),
+                                self.since_sample)
+            self.since_sample = 0.0
+            for sc in self.screens.values():
+                sc.sampled()
+        for sc in self.screens.values():
+            sc.update(dt)
+
+        self.elapsed += dt
+        if self.nxt is not None:
+            self.progress += dt / TRANS_TIME
+            if self.progress >= 1:
+                self.cur, self.nxt, self.elapsed = self.nxt, None, 0.0
+            return
+        if self.pending is not None:
+            if self.elapsed >= TITLE_TIME:
+                scene, self.pending = self.pending, None
+                self.transition_to(scene)
+            return
+        alert = self.alert()
+        if alert is not None:
+            if alert is not self.target:
+                self.show(alert)
+            return  # hold on the alert screen while it lasts
+        scheduled = self.screens[self.order[self.idx]]
+        if self.target is not scheduled:
+            self.show(scheduled)  # alert ended: resume the screen it interrupted
+        elif len(self.order) > 1 and self.elapsed >= self.duration:
+            self.idx = (self.idx + 1) % len(self.order)
+            self.show(self.screens[self.order[self.idx]])
+
+    # -- drawing
+    def render(self, t):
+        a = self.cur.render(t)
+        if self.nxt is None:
+            return a
+        b = self.nxt.render(t)
+        p = self.progress * self.progress * (3 - 2 * self.progress)  # smoothstep
+        if self.transition == "fade":
+            return [[ca[y] * (1 - p) + cb[y] * p for y in range(self.h)] for ca, cb in zip(a, b)]
+        shift = int(p * self.h)  # slide: old moves up, new comes in from below
+        return [[ca[y + shift] if y + shift < self.h else cb[y + shift - self.h]
+                 for y in range(self.h)] for ca, cb in zip(a, b)]
