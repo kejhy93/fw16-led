@@ -1,0 +1,99 @@
+# Build fw16led and attach it to a DRAFT GitHub release.
+#
+# Release flow: bump fw16led/__init__.py:__version__, then
+#   git tag v1.2.3 && git push origin v1.2.3
+# and review + publish the draft on GitHub. Tags with a "-" suffix
+# (v1.2.3-rc.1, v1.2.3-beta.1) are marked as pre-releases.
+#
+# "Run workflow" (workflow_dispatch) builds the same assets as a workflow
+# artifact for testing; it never creates a release.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    # fw16led only runs on Linux (termios + /sys serial discovery), so we only
+    # build for Linux x86_64. The oldest supported runner keeps the glibc
+    # requirement of the PyInstaller binary low.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - name: Determine version
+        id: version
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          code_version=$(python -c 'import fw16led; print(fw16led.__version__)')
+          if [ "$REF_TYPE" = tag ]; then
+            if [ "$REF_NAME" != "v$code_version" ]; then
+              echo "::error::Tag $REF_NAME does not match fw16led.__version__ ($code_version)"
+              exit 1
+            fi
+            version=$REF_NAME
+          else
+            version="v$code_version-dev.$(git rev-parse --short HEAD)"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Building $version"
+
+      - name: Install build tools
+        run: python -m pip install --upgrade build pyinstaller
+
+      - name: Build wheel and sdist
+        run: python -m build --outdir dist .
+
+      - name: Build standalone binary
+        run: |
+          pyinstaller --onefile --name fw16led --paths . \
+            --distpath build/bin --workpath build/pyinstaller --specpath build \
+            packaging/pyinstaller_entry.py
+          build/bin/fw16led --version
+          build/bin/fw16led --help > /dev/null
+          cp build/bin/fw16led dist/
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist
+
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          prerelease=()
+          case "$TAG" in *-*) prerelease=(--prerelease) ;; esac
+          gh release create "$TAG" dist/* \
+            --draft --verify-tag "${prerelease[@]}" \
+            --title "fw16led $TAG" --generate-notes
