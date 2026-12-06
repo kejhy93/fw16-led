@@ -39,6 +39,9 @@ jobs:
       contents: read
       id-token: write      # build provenance attestation
       attestations: write
+    outputs:
+      channel: ${{ steps.version.outputs.channel }}
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v7
 
@@ -46,6 +49,10 @@ jobs:
         with:
           python-version: '3.12'
 
+      # channel: release (push of a v* tag), nightly (push to main) or dev
+      # (anything else, e.g. "Run workflow"). Later steps and jobs key off it.
+      # label is the version part of the asset names; version is
+      # fw16led.__version__.
       - name: Determine version
         id: version
         env:
@@ -54,21 +61,28 @@ jobs:
           REF_TYPE: ${{ github.ref_type }}
           REF_NAME: ${{ github.ref_name }}
         run: |
-          code_version=$(python -c 'import fw16led; print(fw16led.__version__)')
-          if [ "$REF_TYPE" = tag ]; then
-            if [ "$REF_NAME" != "v$code_version" ]; then
-              echo "::error::Tag $REF_NAME does not match fw16led.__version__ ($code_version)"
+          version=$(python -c 'import fw16led; print(fw16led.__version__)')
+          if [ "$EVENT" = push ] && [ "$REF_TYPE" = tag ]; then
+            channel=release
+            if [ "$REF_NAME" != "v$version" ]; then
+              echo "::error::Tag $REF_NAME does not match fw16led.__version__ ($version)"
               exit 1
             fi
-            version=$REF_NAME
+            label=$REF_NAME
           elif [ "$EVENT" = push ] && [ "$REF" = refs/heads/main ]; then
+            channel=nightly
             # Fixed asset name so the nightly download URL never changes.
-            version=nightly
+            label=nightly
           else
-            version="v$code_version-dev.$(git rev-parse --short HEAD)"
+            channel=dev
+            label="v$version-dev.$(git rev-parse --short HEAD)"
           fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "Building $version"
+          {
+            echo "channel=$channel"
+            echo "version=$version"
+            echo "label=$label"
+          } >> "$GITHUB_OUTPUT"
+          echo "Building $label ($channel channel, version $version)"
 
       - name: Install build tools
         run: python -m pip install --upgrade build pyinstaller
@@ -84,14 +98,14 @@ jobs:
           build/bin/fw16led --version
           build/bin/fw16led --help > /dev/null
 
-      # Asset names: fw16led-<version>-<os>-<arch>.tar.gz. tar keeps the
+      # Asset names: fw16led-<label>-<os>-<arch>.tar.gz. tar keeps the
       # executable bit; the archive holds the binary plus README (and LICENSE
       # once the repository has one) in a same-named top-level folder.
       - name: Package binary
         env:
-          VERSION: ${{ steps.version.outputs.version }}
+          LABEL: ${{ steps.version.outputs.label }}
         run: |
-          name="fw16led-$VERSION-linux-x86_64"
+          name="fw16led-$LABEL-linux-x86_64"
           mkdir -p "build/pkg/$name"
           cp build/bin/fw16led README.md "build/pkg/$name/"
           for f in LICENSE LICENSE.md LICENSE.txt; do
@@ -108,7 +122,7 @@ jobs:
 
       # Verify a download with: gh attestation verify <file> -R OWNER/REPO
       - name: Attest build provenance
-        if: github.ref_type == 'tag' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+        if: steps.version.outputs.channel != 'dev'
         uses: actions/attest-build-provenance@v4
         with:
           subject-checksums: dist/SHA256SUMS
@@ -120,7 +134,7 @@ jobs:
           if-no-files-found: error
 
   release:
-    if: github.ref_type == 'tag'
+    if: needs.build.outputs.channel == 'release'
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -172,7 +186,7 @@ jobs:
   # and recreated) so watchers are not notified on every commit. Pre-releases
   # are never marked "Latest", so releases/latest keeps pointing at vX.Y.Z.
   nightly:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: needs.build.outputs.channel == 'nightly'
     needs: build
     runs-on: ubuntu-latest
     permissions:
