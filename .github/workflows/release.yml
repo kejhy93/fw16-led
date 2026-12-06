@@ -66,7 +66,22 @@ jobs:
             packaging/pyinstaller_entry.py
           build/bin/fw16led --version
           build/bin/fw16led --help > /dev/null
-          cp build/bin/fw16led dist/
+
+      # Asset names: fw16led-<version>-<os>-<arch>.tar.gz. tar keeps the
+      # executable bit; the archive holds the binary plus README (and LICENSE
+      # once the repository has one) in a same-named top-level folder.
+      - name: Package binary
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          name="fw16led-$VERSION-linux-x86_64"
+          mkdir -p "build/pkg/$name"
+          cp build/bin/fw16led README.md "build/pkg/$name/"
+          for f in LICENSE LICENSE.md LICENSE.txt; do
+            if [ -f "$f" ]; then cp "$f" "build/pkg/$name/"; fi
+          done
+          tar -C build/pkg -czf "dist/$name.tar.gz" --owner=0 --group=0 "$name"
+          tar -tzvf "dist/$name.tar.gz"
 
       - uses: actions/upload-artifact@v7
         with:
