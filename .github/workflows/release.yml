@@ -128,7 +128,9 @@ jobs:
       # Nightly ships only the standalone binary: the wheel and sdist carry the
       # last released version number and would be misleading there. They are
       # still built above, so packaging breakage shows up on main.
-      # SHA256SUMS lists exactly the assets that get attested and published.
+      # SHA256SUMS lists the other assets. dist/ (assets plus SHA256SUMS) is
+      # then uploaded as the artifact and never changed again: attest attests
+      # exactly these files and release/nightly publish exactly these files.
       - name: Select assets and write SHA256SUMS
         env:
           CHANNEL: ${{ steps.version.outputs.channel }}
@@ -164,12 +166,13 @@ jobs:
           name: dist
           path: dist
 
-      # Attests every file in SHA256SUMS (only the binary tarball on nightly).
+      # Attests every published file, SHA256SUMS included (on nightly: the
+      # binary tarball and SHA256SUMS).
       # Verify a download with: gh attestation verify <file> -R OWNER/REPO
       - name: Attest build provenance
         uses: actions/attest-build-provenance@v4
         with:
-          subject-checksums: dist/SHA256SUMS
+          subject-path: dist/*
 
   release:
     if: needs.build.outputs.channel == 'release'

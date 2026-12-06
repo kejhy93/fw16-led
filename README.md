@@ -540,10 +540,12 @@ owns `/dev/ttyACM*` (usually `dialout`, or `uucp` on Arch) and log in again.
 ### Verifying a download
 
 Each release (nightly included) has a `SHA256SUMS` file and a build
-provenance attestation for every asset in it. The binaries are not
-code-signed, so check them like this, in the folder you downloaded to:
+provenance attestation for every asset, `SHA256SUMS` included. The binaries
+are not code-signed, so check them like this, in the folder you downloaded
+to:
 
 ```sh
+gh attestation verify SHA256SUMS -R kejhy93/fw16-led
 sha256sum -c SHA256SUMS --ignore-missing
 gh attestation verify fw16led-vX.Y.Z-linux-x86_64.tar.gz -R kejhy93/fw16-led   # or fw16led-nightly-linux-x86_64.tar.gz
 ```
