@@ -46,10 +46,11 @@ jobs:
     concurrency:
       group: build-${{ github.event_name }}-${{ github.ref }}
       cancel-in-progress: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    # No OIDC or attestation permissions here: this job runs the code of
+    # whatever ref was built, including unreviewed refs via "Run workflow".
+    # Attestation is the separate attest job below.
     permissions:
       contents: read
-      id-token: write      # build provenance attestation
-      attestations: write
     outputs:
       channel: ${{ steps.version.outputs.channel }}
       version: ${{ steps.version.outputs.version }}
@@ -139,23 +140,40 @@ jobs:
           sha256sum -- * > SHA256SUMS
           cat SHA256SUMS
 
-      # Attests every file in SHA256SUMS (only the binary tarball on nightly).
-      # Verify a download with: gh attestation verify <file> -R OWNER/REPO
-      - name: Attest build provenance
-        if: steps.version.outputs.channel != 'dev'
-        uses: actions/attest-build-provenance@v4
-        with:
-          subject-checksums: dist/SHA256SUMS
-
       - uses: actions/upload-artifact@v7
         with:
           name: dist
           path: dist/*
           if-no-files-found: error
 
+  # The only job with OIDC (id-token) and attestation permissions. It runs no
+  # code from the repository: it downloads the built files and attests them.
+  # Only release and nightly builds (tag push / push to main) are attested;
+  # release and nightly wait for it, so nothing is published unattested.
+  attest:
+    if: needs.build.outputs.channel == 'release' || needs.build.outputs.channel == 'nightly'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist
+
+      # Attests every file in SHA256SUMS (only the binary tarball on nightly).
+      # Verify a download with: gh attestation verify <file> -R OWNER/REPO
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-checksums: dist/SHA256SUMS
+
   release:
     if: needs.build.outputs.channel == 'release'
-    needs: build
+    needs: [build, attest]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -216,7 +234,7 @@ jobs:
   # are never marked "Latest", so releases/latest keeps pointing at vX.Y.Z.
   nightly:
     if: needs.build.outputs.channel == 'nightly'
-    needs: build
+    needs: [build, attest]
     runs-on: ubuntu-latest
     # Publishing is never interrupted: a newer nightly waits for this one to
     # finish (if several queue up, only the newest pending run is kept).
