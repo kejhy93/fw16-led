@@ -507,20 +507,20 @@ reads `/sys`). Releases are on the
 `fw16led` in `~/.local/bin`:
 
 ```sh
-curl -fsSL https://api.github.com/repos/kejhy93/fw16-led/releases/latest | grep -o 'https://[^"]*-linux-x86_64\.tar\.gz' | xargs curl -fsSL | tar -xz --strip-components=1 --wildcards -C ~/.local/bin '*/fw16led'
+mkdir -p ~/.local/bin && curl -fsSL https://api.github.com/repos/kejhy93/fw16-led/releases/latest | grep -o 'https://[^"]*-linux-x86_64\.tar\.gz' | xargs curl -fsSL | tar -xz --strip-components=1 --wildcards -C ~/.local/bin '*/fw16led'
 ```
 
 or, with the GitHub CLI:
 
 ```sh
-gh release download -R kejhy93/fw16-led -p '*-linux-x86_64.tar.gz' -O - | tar -xz --strip-components=1 --wildcards -C ~/.local/bin '*/fw16led'
+mkdir -p ~/.local/bin && gh release download -R kejhy93/fw16-led -p '*-linux-x86_64.tar.gz' -O - | tar -xz --strip-components=1 --wildcards -C ~/.local/bin '*/fw16led'
 ```
 
 **Nightly build**: the `nightly` pre-release is rebuilt from every commit to
 `main`. It has the newest changes but may be broken:
 
 ```sh
-curl -fsSL https://github.com/kejhy93/fw16-led/releases/download/nightly/fw16led-nightly-linux-x86_64.tar.gz | tar -xz --strip-components=1 -C ~/.local/bin fw16led-nightly-linux-x86_64/fw16led
+mkdir -p ~/.local/bin && curl -fsSL https://github.com/kejhy93/fw16-led/releases/download/nightly/fw16led-nightly-linux-x86_64.tar.gz | tar -xz --strip-components=1 -C ~/.local/bin fw16led-nightly-linux-x86_64/fw16led
 ```
 
 **With pipx (any Python >= 3.9)**:
@@ -530,7 +530,7 @@ pipx install git+https://github.com/kejhy93/fw16-led@vX.Y.Z   # a release tag, o
 ```
 
 **From a clone**: no install needed. Symlink `fw16led.sh` into your PATH (it runs
-the package from the clone), e.g. `ln -s "$PWD/fw16led.sh" ~/.local/bin/fw16led`,
+the package from the clone), e.g. `mkdir -p ~/.local/bin && ln -s "$PWD/fw16led.sh" ~/.local/bin/fw16led`,
 or `pip install --user -e .`
 
 Check with `fw16led --version`. Your user needs read/write access to the
