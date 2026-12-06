@@ -582,7 +582,7 @@ commit until it is moved by hand:
 `git fetch origin && git push -f origin origin/main:refs/tags/nightly`.
 
 "Run workflow" on the Actions tab builds the same assets as a workflow
-artifact, without creating a release.
+artifact (kept for 7 days), without creating a release.
 
 ## Layout
 

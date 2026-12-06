@@ -19,7 +19,8 @@
 #   build but never a publish in progress; publishes queue instead.
 #
 # dev: "Run workflow" (workflow_dispatch), on any ref, builds the same assets
-#   as a workflow artifact for testing; it never creates a release.
+#   as a workflow artifact for testing (kept 7 days); it never creates a
+#   release and is not attested.
 name: Release
 
 on:
@@ -142,11 +143,16 @@ jobs:
           sha256sum -- * > SHA256SUMS
           cat SHA256SUMS
 
+      # Release and nightly artifacts only hand dist/ to the attest and
+      # publish jobs (the files end up on the release), so keep them 2 days
+      # (enough to re-run a failed publish job); "Run workflow" test builds
+      # are the only copy, so keep them 7 days.
       - uses: actions/upload-artifact@v7
         with:
           name: dist
           path: dist/*
           if-no-files-found: error
+          retention-days: ${{ steps.version.outputs.channel == 'dev' && 7 || 2 }}
 
   # The only job with OIDC (id-token) and attestation permissions. It runs no
   # code from the repository: it downloads the built files and attests them.
