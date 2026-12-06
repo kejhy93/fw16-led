@@ -207,8 +207,8 @@ jobs:
           ' CHANGELOG.md > notes.md
           if ! grep -q '[^[:space:]]' notes.md; then
             echo "::warning::No CHANGELOG.md section for $TAG; using generated notes only"
+            : > notes.md
           fi
-          cat notes.md
 
           # Generated notes start at the previous v* release, never "nightly".
           # A stable release compares against the previous stable one, so
@@ -222,15 +222,26 @@ jobs:
               previous='select(startswith("v"))'
               ;;
           esac
-          start=()
           prev=$(gh release list --exclude-drafts --limit 100 --json tagName \
             -q "[.[].tagName | $previous][0] // empty")
+          generate=(-f tag_name="$TAG")
           if [ -n "$prev" ] && [ "$prev" != "$TAG" ]; then
-            start=(--notes-start-tag "$prev")
+            generate+=(-f previous_tag_name="$prev")
           fi
+
+          # Generate the notes explicitly and append them to the CHANGELOG
+          # section, so the release only ever gets --notes-file.
+          gh api "repos/$GH_REPO/releases/generate-notes" "${generate[@]}" \
+            -q .body > generated.md
+          if [ -s notes.md ]; then
+            echo >> notes.md
+          fi
+          cat generated.md >> notes.md
+          cat notes.md
+
           gh release create "$TAG" dist/* \
-            --draft --verify-tag "${prerelease[@]}" "${start[@]}" \
-            --title "fw16led $TAG" --notes-file notes.md --generate-notes
+            --draft --verify-tag "${prerelease[@]}" \
+            --title "fw16led $TAG" --notes-file notes.md
 
   # Rolling pre-release for every commit on main. Edited in place (not deleted
   # and recreated) so watchers are not notified on every commit. Pre-releases
