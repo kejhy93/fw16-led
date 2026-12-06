@@ -210,22 +210,35 @@ jobs:
             : > notes.md
           fi
 
-          # Generated notes start at the previous v* release, never "nightly".
-          # A stable release compares against the previous stable one, so
-          # v0.2.0 covers everything since v0.1.0, not since v0.2.0-rc.1. A
-          # pre-release compares against the previous v* release of any kind.
+          # Generated notes start at the published v* release that comes
+          # right before $TAG in version order (never "nightly"; drafts and
+          # $TAG itself are ignored). A stable release compares against the
+          # previous stable one, so v0.2.0 covers everything since v0.1.x,
+          # not since v0.2.0-rc.2; a newer maintenance line such as v1.0.0
+          # does not matter. A pre-release compares against the previous
+          # release of any kind. For sort -V the first "-" becomes "~", which
+          # sorts before the end of the string (0.2.0~rc.2 < 0.2.0); git tags
+          # cannot contain "~", so it maps back unambiguously.
           prerelease=()
-          previous='select(startswith("v") and (contains("-") | not))'
+          candidates='^v[0-9][^-]*$'
           case "$TAG" in
             *-*)
               prerelease=(--prerelease)
-              previous='select(startswith("v"))'
+              candidates='^v[0-9]'
               ;;
           esac
-          prev=$(gh release list --exclude-drafts --limit 100 --json tagName \
-            -q "[.[].tagName | $previous][0] // empty")
+          published=$(gh release list --exclude-drafts --limit 1000 \
+            --json tagName -q '.[].tagName')
+          prev=$(
+            {
+              printf '%s\n' "$published" | grep -E "$candidates" | grep -vxF "$TAG"
+              echo "$TAG"
+            } | sed 's/-/~/' | sort -V | sed 's/~/-/' |
+              awk -v tag="$TAG" '$0 == tag { print prev; exit } { prev = $0 }'
+          )
+          echo "Previous release for the generated notes: ${prev:-none}"
           generate=(-f tag_name="$TAG")
-          if [ -n "$prev" ] && [ "$prev" != "$TAG" ]; then
+          if [ -n "$prev" ]; then
             generate+=(-f previous_tag_name="$prev")
           fi
 
