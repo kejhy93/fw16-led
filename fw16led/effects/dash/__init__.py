@@ -15,6 +15,7 @@ from .sensors import SAMPLE_EVERY, Sensors
 
 TRANS_TIME = 0.45    # seconds per transition
 TITLE_TIME = 1.0     # seconds a title card is held
+ALERT_HOLD = 3.0     # seconds an alert holds while its reading is unavailable
 DEFAULT_SCREENS = "digital,cpu,ram,temp,gpu,binary,fan,net,bat"
 
 
@@ -62,6 +63,7 @@ class Dash:
             self.cur, self.pending = Title(self, self.target.title), self.target
         self.progress = self.elapsed = 0.0
         self.alerting = None   # screen of the active alert
+        self.unavailable = 0.0  # seconds the active alert's reading has been missing
         self.since_sample = 0.0
 
     # -- scheduling
@@ -83,13 +85,16 @@ class Dash:
             self.nxt, self.progress = scene, 0.0
         self.elapsed = 0.0
 
-    def alert(self):
-        """Screen an alert wants, or None. An active alert holds through samples
-        where its reading is unavailable; only a valid reading clears it."""
+    def alert(self, dt):
+        """Screen an alert wants, or None. An active alert holds through up to
+        ALERT_HOLD s of unavailable readings; a valid reading clears it sooner."""
         for screen, state in ((self.screens["temp"], self.sensors.cpu_hot(self.alert_temp)),
                               (self.screens["bat"], self.sensors.battery_low(self.alert_battery))):
-            if state or (state is None and self.alerting is screen):
-                self.alerting = screen
+            if state:
+                self.alerting, self.unavailable = screen, 0.0
+                return screen
+            if state is None and self.alerting is screen and self.unavailable < ALERT_HOLD:
+                self.unavailable += dt
                 return screen
         self.alerting = None
         return None
@@ -116,7 +121,7 @@ class Dash:
                 scene, self.pending = self.pending, None
                 self.transition_to(scene)
             return
-        alert = self.alert()
+        alert = self.alert(dt)
         if alert is not None:
             if alert is not self.target:
                 self.show(alert)

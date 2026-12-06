@@ -31,14 +31,15 @@ Rotates through clock and hardware screens (default brightness 120, 15 s per scr
 | `net`     | download falls down the left, upload rises on the right      | arrow + B/K/M/G     |
 | `bat`     | battery icon (pulses when charging, blinks when low) + %     |                     |
 
-¹ More than 16 threads are averaged in neighbouring groups, down to at most 16 bars.
+¹ More than 16 threads are averaged in 16 groups of neighbouring threads, one bar each.
 ² A rolling history of the last 11 s of samples. The dGPU only has readings while
 `gpu` or `temp` is shown (see below); the rest of its history is empty. GPU load and
 temperature come from the amdgpu driver (`gpu_busy_percent`); other GPUs show `--`.
 
 `--screens cpu` keeps a single screen. `--alert-temp N` jumps to `temp` while the CPU is at
 or above N C, and `--alert-battery N` jumps to `bat` when discharging at or below N %. When the alert
-clears, the screen it interrupted comes back.
+clears, the screen it interrupted comes back. An alert holds through up to 3 s of
+unavailable readings.
 The dGPU is only read while `gpu` or `temp` is shown, and only if it is already awake,
 so it can still runtime-suspend. (While dash is on those screens, polling may keep an
 awake dGPU from suspending.)

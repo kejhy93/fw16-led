@@ -10,7 +10,7 @@ from .draw import (BODY, COLUMN_BOTTOM, PANEL_W, approach, blank, clamp01, heade
                    labelled_column, put, seconds_bar, text, two_digits, vbar)
 from .sensors import AMBIENT, CPU, DGPU, GPU_TEMP, IGPU, NVME
 
-MAX_CPU_BARS = 16    # more threads than this are averaged in neighbouring groups
+MAX_CPU_BARS = 16    # more threads than this are averaged in 16 groups of neighbours
 
 
 def clock_hour(now, twelve):
@@ -97,9 +97,9 @@ class Cpu(Screen):
 
     def targets(self):
         cores = self.sensors.cores or [0.0]
-        if len(cores) > MAX_CPU_BARS:
-            n = math.ceil(len(cores) / MAX_CPU_BARS)
-            cores = [sum(cores[i:i + n]) / len(cores[i:i + n]) for i in range(0, len(cores), n)]
+        if len(cores) > MAX_CPU_BARS:  # 16 contiguous groups, sizes differing by at most 1
+            edges = [i * len(cores) // MAX_CPU_BARS for i in range(MAX_CPU_BARS + 1)]
+            cores = [sum(cores[a:b]) / (b - a) for a, b in zip(edges, edges[1:])]
         return cores
 
     def update(self, dt):
