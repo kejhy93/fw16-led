@@ -574,3 +574,7 @@ Then add it to `EFFECTS` in `effects/__init__.py`.
 - Frames use greyscale columns: `32 AC 07 <col> <34 bytes>` ×9, then `32 AC 08 00` to commit.
 - Wake the modules with `32 AC 03 00` first. They may be asleep.
 - Sorting the modules by USB path puts the right one first on this laptop, so `find_panels()` reverses that order.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
