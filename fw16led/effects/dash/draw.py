@@ -20,7 +20,7 @@ def put(c, x, y, v):
         c[x][y] = v
 
 
-def text(c, s, x, y, v=1.0, scale=1, gap=1):
+def text(c, s, x, y, v=1.0, scale=1):
     for ch in s:
         for gy, row in enumerate(FONT.get(ch, FONT[" "])):
             for gx, bit in enumerate(row):
@@ -28,12 +28,30 @@ def text(c, s, x, y, v=1.0, scale=1, gap=1):
                     for sx in range(scale):
                         for sy in range(scale):
                             put(c, x + gx * scale + sx, y + gy * scale + sy, v)
-        x += GLYPH_W * scale + gap
+        x += GLYPH_W * scale + 1
 
 
-def header(c, panel, s, v=1.0):
+def col(panel, x):
+    """Canvas column of column `x` on module `panel`."""
+    return panel * PANEL_W + x
+
+
+def header(c, panel, s):
     """Up to two 3x5 glyphs centred on the header rows of a panel."""
-    text(c, s, panel * PANEL_W + (PANEL_W - ((GLYPH_W + 1) * len(s) - 1)) // 2, 0, v)
+    text(c, s, col(panel, (PANEL_W - ((GLYPH_W + 1) * len(s) - 1)) // 2), 0)
+
+
+def stacked(c, s, x):
+    """Up to three glyphs at scale 2, stacked top to bottom from column `x`."""
+    step = (len(c[0]) - 2 * GLYPH_H) // 2
+    for i, ch in enumerate(s[:3]):
+        text(c, ch, x, i * step, scale=2)
+
+
+def big_digits(c, s, x):
+    """Two characters at scale 3, one above the other, filling a panel from column `x`."""
+    text(c, s[0], x, 0, scale=3)
+    text(c, s[1], x, len(c[0]) // 2, scale=3)
 
 
 def two_digits(value):

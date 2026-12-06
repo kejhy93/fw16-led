@@ -163,12 +163,12 @@ class Sensors:
         # An unreadable status is not proof it is awake.
         self.dgpu_awake = self.has_dgpu and \
             _read(self.dgpu.device + "/power/runtime_status") in ("active", "unsupported")
-        read_d = dgpu and self.dgpu_awake
+        read_dgpu = dgpu and self.dgpu_awake
 
         self.temps = {k: _hottest(v) for k, v in self.temp_paths.items()}
-        self.temps[GPU_TEMP] = _hottest(self.gpu_temp_paths) if (read_d or not self.has_dgpu) else None
+        self.temps[GPU_TEMP] = _hottest(self.gpu_temp_paths) if (read_dgpu or not self.has_dgpu) else None
         self.gpu[IGPU] = _read_int(self.igpu.busy_path) if self.igpu else None
-        self.gpu[DGPU] = _read_int(self.dgpu.busy_path) if read_d else None
+        self.gpu[DGPU] = _read_int(self.dgpu.busy_path) if read_dgpu else None
 
         self.fans = [_read_int(p) for p in self.fan_paths]  # None = unreadable, keeps positions
         self._sample_net()

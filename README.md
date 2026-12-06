@@ -70,10 +70,10 @@ the package from this folder. `matrix-rain` and `christmas-matrix` in
 
 ## Adding an effect
 
-Create `fw16led/effects/<name>.py` with a class that has `name`, `help`,
-`defaults` (e.g. `{"fps": 30, "brightness": 255}`), a classmethod
-`add_args(parser)`, `__init__(width, height, args)`, `update(dt)` and
-`render(t)`. `render` returns `canvas[x][y]` floats in 0..1, before gamma.
+Create `fw16led/effects/<name>.py` (or a package `fw16led/effects/<name>/`, as
+`dash` is) with a class that has `name`, `help`, `defaults` (e.g.
+`{"fps": 30, "brightness": 255}`), a classmethod `add_args(parser)`,
+`__init__(width, height, args)`, `update(dt)` and `render(t)`. `render` returns `canvas[x][y]` floats in 0..1, before gamma.
 Then add it to `EFFECTS` in `effects/__init__.py`.
 
 ## Protocol notes

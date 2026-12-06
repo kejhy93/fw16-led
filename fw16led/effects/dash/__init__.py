@@ -34,7 +34,7 @@ class Dash:
                        help="how screens change (default slide)")
         p.add_argument("--titles", action=argparse.BooleanOptionalAction, default=True,
                        help="show a title card (CPU, RAM, ...) before each hardware screen")
-        p.add_argument("--12h", dest="twelve", action="store_true", help="12-hour clock")
+        p.add_argument("--12h", dest="twelve_hour", action="store_true", help="12-hour clock")
         p.add_argument("--alert-temp", type=float, default=0,
                        help="jump to the temp screen while CPU is at or above this many C (0 = off)")
         p.add_argument("--alert-battery", type=int, default=10,
@@ -42,7 +42,7 @@ class Dash:
 
     def __init__(self, width, height, args):
         self.w, self.h = width, height
-        self.twelve = args.twelve
+        self.twelve_hour = args.twelve_hour
         self.duration = max(1.0, args.duration)
         self.transition = args.transition
         self.titles = args.titles
@@ -135,13 +135,13 @@ class Dash:
 
     # -- drawing
     def render(self, t):
-        a = self.cur.render(t)
+        old = self.cur.render(t)
         if self.nxt is None:
-            return a
-        b = self.nxt.render(t)
-        p = self.progress * self.progress * (3 - 2 * self.progress)  # smoothstep
+            return old
+        new = self.nxt.render(t)
+        mix = self.progress * self.progress * (3 - 2 * self.progress)  # smoothstep
         if self.transition == "fade":
-            return [[ca[y] * (1 - p) + cb[y] * p for y in range(self.h)] for ca, cb in zip(a, b)]
-        shift = int(p * self.h)  # slide: old moves up, new comes in from below
-        return [[ca[y + shift] if y + shift < self.h else cb[y + shift - self.h]
-                 for y in range(self.h)] for ca, cb in zip(a, b)]
+            return [[co[y] * (1 - mix) + cn[y] * mix for y in range(self.h)] for co, cn in zip(old, new)]
+        shift = int(mix * self.h)  # slide: old moves up, new comes in from below
+        return [[co[y + shift] if y + shift < self.h else cn[y + shift - self.h]
+                 for y in range(self.h)] for co, cn in zip(old, new)]

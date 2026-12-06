@@ -5,16 +5,15 @@ import math
 import random
 from collections import deque
 
-from ...font import GLYPH_H
-from .draw import (BODY, COLUMN_BOTTOM, PANEL_W, approach, blank, clamp01, header,
-                   labelled_column, put, seconds_bar, text, two_digits, vbar)
+from .draw import (BODY, COLUMN_BOTTOM, PANEL_W, approach, big_digits, blank, clamp01, col,
+                   header, labelled_column, put, seconds_bar, stacked, text, two_digits, vbar)
 from .sensors import AMBIENT, CPU, DGPU, GPU_TEMP, IGPU, NVME
 
 MAX_CPU_BARS = 16    # more threads than this are averaged in 16 groups of neighbours
 
 
-def clock_hour(now, twelve):
-    return now.hour % 12 or 12 if twelve else now.hour
+def clock_hour(now, twelve_hour):
+    return now.hour % 12 or 12 if twelve_hour else now.hour
 
 
 class Screen:
@@ -38,19 +37,16 @@ class Title(Screen):
 
     def render(self, t):
         c = blank(self.w, self.h)
-        step = (self.h - 2 * GLYPH_H) // 2          # 3 letters at scale 2 stacked
-        for x in (1, PANEL_W + 2):                   # mirrored around the keyboard
-            for i, ch in enumerate(self.word[:3]):
-                text(c, ch, x, i * step, scale=2)
+        for x in (1, col(1, 2)):                     # mirrored around the keyboard
+            stacked(c, self.word, x)
         return c
 
 
 class Digital(Screen):
     def render(self, t):
         c, now = blank(self.w, self.h), datetime.datetime.now()
-        for panel, s in enumerate((f"{clock_hour(now, self.dash.twelve):02d}", f"{now.minute:02d}")):
-            text(c, s[0], panel * PANEL_W, 0, scale=3)
-            text(c, s[1], panel * PANEL_W, self.h // 2, scale=3)
+        for panel, s in enumerate((f"{clock_hour(now, self.dash.twelve_hour):02d}", f"{now.minute:02d}")):
+            big_digits(c, s, col(panel, 0))
         seconds_bar(c, now, self.h - 1)
         return c
 
@@ -64,8 +60,8 @@ class Binary(Screen):
 
     def columns(self, now):
         """(panel, x in panel, digit value, highest bit that can ever be set)"""
-        hour = clock_hour(now, self.dash.twelve)
-        return [(0, 0, hour // 10, 0 if self.dash.twelve else 1), (0, 5, hour % 10, 3),
+        hour = clock_hour(now, self.dash.twelve_hour)
+        return [(0, 0, hour // 10, 0 if self.dash.twelve_hour else 1), (0, 5, hour % 10, 3),
                 (1, 0, now.minute // 10, 2), (1, 5, now.minute % 10, 3)]
 
     def update(self, dt):
@@ -83,7 +79,7 @@ class Binary(Screen):
                 for dx in range(4):
                     for dy in range(6):
                         edge = dx in (0, 3) or dy in (0, 5)
-                        put(c, panel * PANEL_W + x0 + dx, y0 + dy, max(0.3, lvl) if edge else lvl)
+                        put(c, col(panel, x0 + dx), y0 + dy, max(0.3, lvl) if edge else lvl)
         seconds_bar(c, now, self.h - 1)
         return c
 
@@ -127,7 +123,7 @@ class Cpu(Screen):
             m = left if panel == 0 else n - left
             bw = max(1, 8 // max(1, m))
             # leave the free column next to the keyboard
-            x0 = j * bw if panel == 0 else PANEL_W + (PANEL_W - m * bw) + j * bw
+            x0 = j * bw if panel == 0 else col(1, PANEL_W - m * bw + j * bw)
             for dx in range(bw):
                 vbar(c, x0 + dx, bottom, height, self.bars[i], 1.0 if i % 2 == 0 else 0.7)
                 if self.peaks[i] > 0.04:
@@ -187,7 +183,7 @@ class Ram(Screen):
         header(c, 0, two_digits(self.sensors.ram * 100))
         header(c, 1, two_digits(None if swap is None else swap * 100))
         self.ram.render(c, 0, t, True, 0.0)
-        self.swap.render(c, PANEL_W, t, swap is not None, 2.0)
+        self.swap.render(c, col(1, 0), t, swap is not None, 2.0)
         return c
 
 
@@ -215,7 +211,7 @@ class Temp(Screen):
         height = COLUMN_BOTTOM + 1 - BODY
         for panel, x, k in self.LAYOUT:
             v = temps.get(k)
-            x0 = panel * PANEL_W + x
+            x0 = col(panel, x)
             labelled_column(c, x0, k, v is not None)
             if v is None:
                 continue
@@ -249,10 +245,10 @@ class Gpu(Screen):
         header(c, 0, two_digits(s.gpu[IGPU]))
         header(c, 1, two_digits(s.gpu[DGPU]) if s.has_dgpu else "  ")
         for panel, k, present in ((0, IGPU, s.has_igpu), (1, DGPU, s.has_dgpu)):
-            labelled_column(c, panel * PANEL_W + 3, k, present)
+            labelled_column(c, col(panel, 3), k, present)
             if k == DGPU and present and not s.dgpu_awake:
                 for i, ch in enumerate("OFF"):  # dGPU is runtime-suspended
-                    text(c, ch, panel * PANEL_W + 3, BODY + 2 + i * 7, 0.45)
+                    text(c, ch, col(panel, 3), BODY + 2 + i * 7, 0.45)
                 continue
             for i, v in enumerate(self.hist[k]):
                 if not v:
@@ -260,7 +256,7 @@ class Gpu(Screen):
                 half = v * PANEL_W / 2
                 bright = 0.45 + 0.55 * (i + 1) / self.rows  # newest (bottom) brightest
                 for x in range(PANEL_W):
-                    put(c, panel * PANEL_W + x, BODY + i,
+                    put(c, col(panel, x), BODY + i,
                         bright * clamp01(half - abs(x + 0.5 - PANEL_W / 2) + 0.5))
         return c
 
@@ -273,11 +269,14 @@ class Fan(Screen):
         super().__init__(dash)
         self.rpm, self.phase, self.air = [0.0, 0.0], [0.0, 0.0], [[], []]
 
-    def update(self, dt):
+    def reading(self, i):
+        """RPM of fan `i`, or None if it is missing or unreadable."""
         fans = self.sensors.fans
+        return fans[i] if i < len(fans) else None
+
+    def update(self, dt):
         for i in range(2):
-            target = fans[i] if i < len(fans) and fans[i] is not None else 0
-            self.rpm[i] = approach(self.rpm[i], target, dt, 2)
+            self.rpm[i] = approach(self.rpm[i], self.reading(i) or 0, dt, 2)
             # rpm/1500 rev/s stays under the 3-blade aliasing limit at 30 fps
             self.phase[i] = (self.phase[i] + self.rpm[i] / 1500 * 2 * math.pi * dt) % (2 * math.pi)
             speed = 8 + self.rpm[i] / 200
@@ -289,12 +288,11 @@ class Fan(Screen):
 
     def render(self, t):
         c = blank(self.w, self.h)
-        fans, cy = self.sensors.fans, self.CENTER_Y
+        cy = self.CENTER_Y
         for i in range(2):
-            x0 = i * PANEL_W
-            present = i < len(fans) and fans[i] is not None
-            header(c, i, two_digits(fans[i] / 100) if present else "--")
-            if not present:
+            x0, rpm = col(i, 0), self.reading(i)
+            header(c, i, two_digits(None if rpm is None else rpm / 100))
+            if rpm is None:
                 continue
             for x in range(PANEL_W):
                 for y in range(cy - 5, cy + 6):
@@ -352,7 +350,7 @@ class Net(Screen):
                     p = int(pos) - k
                     if 0 <= p < span:
                         y = BODY + p if i == 0 else self.h - 1 - p  # down vs up
-                        put(c, i * PANEL_W + x, y, 1.0 if k == 0 else 0.5 - 0.13 * k)
+                        put(c, col(i, x), y, 1.0 if k == 0 else 0.5 - 0.13 * k)
         return c
 
 
@@ -383,7 +381,7 @@ class Battery(Screen):
         for x in range(PANEL_W):
             put(c, x, 2, 0.5)
             put(c, x, self.h - 1, 0.5)
-        low = not bat.plugged and bat.capacity <= max(15, self.dash.alert_battery)
+        low = self.sensors.battery_low(max(15, self.dash.alert_battery))  # never None here
         bright = 0.8 if not low else 0.35 + 0.55 * (math.sin(t * 2 * math.pi) > 0)
         bottom = self.h - 3
         rows = bottom - 3                           # inside the outline
@@ -396,13 +394,9 @@ class Battery(Screen):
             for x in range(2, 7):
                 put(c, x, bottom - i, v)
         if bat.capacity >= 100:
-            step = (self.h - 2 * GLYPH_H) // 2      # "100" stacked at scale 2
-            for i, ch in enumerate("100"):
-                text(c, ch, PANEL_W + 2, i * step, scale=2)
+            stacked(c, "100", col(1, 2))
         else:
-            s = f"{bat.capacity:02d}"
-            text(c, s[0], PANEL_W, 0, scale=3)
-            text(c, s[1], PANEL_W, self.h // 2, scale=3)
+            big_digits(c, f"{bat.capacity:02d}", col(1, 0))
         return c
 
 
