@@ -1,17 +1,24 @@
-# Build fw16led and attach it to a DRAFT GitHub release.
+# Build fw16led and publish it. What happens depends on the build channel,
+# which the build job derives from the trigger:
 #
-# Release flow: bump fw16led/__init__.py:__version__, then
-#   git tag v1.2.3 && git push origin v1.2.3
-# and review + publish the draft on GitHub. Tags with a "-" suffix
-# (v1.2.3-rc.1, v1.2.3-beta.1) are marked as pre-releases.
+# release: pushing a v* tag. Bump fw16led/__init__.py:__version__ (the tag
+#   must match it), then
+#     git tag v1.2.3 && git push origin v1.2.3
+#   The workflow creates a DRAFT release with the binary tarball, wheel,
+#   sdist, SHA256SUMS and provenance attestations; review and publish it on
+#   GitHub. Tags with a "-" suffix (v1.2.3-rc.1) become pre-releases. Notes
+#   are the version's CHANGELOG.md section plus generated notes since the
+#   previous stable release (previous release of any kind for a pre-release).
 #
-# Every push to main also refreshes the rolling "nightly" pre-release: the
-# nightly tag is moved to the new commit and its assets are replaced, so
-#   https://github.com/OWNER/REPO/releases/download/nightly/fw16led-nightly-linux-x86_64.tar.gz
-# always points at the newest build.
+# nightly: every push to main refreshes the rolling "nightly" pre-release.
+#   The new binary tarball and SHA256SUMS are uploaded (stale assets
+#   removed) before the nightly tag is moved to the new commit, so
+#     https://github.com/OWNER/REPO/releases/download/nightly/fw16led-nightly-linux-x86_64.tar.gz
+#   always serves the newest build. A newer push cancels an older nightly
+#   build but never a publish in progress; publishes queue instead.
 #
-# "Run workflow" (workflow_dispatch) builds the same assets as a workflow
-# artifact for testing; it never creates a release.
+# dev: "Run workflow" (workflow_dispatch), on any ref, builds the same assets
+#   as a workflow artifact for testing; it never creates a release.
 name: Release
 
 on:

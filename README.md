@@ -526,7 +526,7 @@ curl -fsSL https://github.com/kejhy93/fw16-led/releases/download/nightly/fw16led
 **With pipx (any Python >= 3.9)**:
 
 ```sh
-pipx install git+https://github.com/kejhy93/fw16-led@v0.1.0   # or the .whl from a release
+pipx install git+https://github.com/kejhy93/fw16-led@vX.Y.Z   # a release tag, or the .whl from a release
 ```
 
 **From a clone**: no install needed. Symlink `fw16led.sh` into your PATH (it runs
@@ -539,27 +539,45 @@ owns `/dev/ttyACM*` (usually `dialout`, or `uucp` on Arch) and log in again.
 
 ### Verifying a download
 
-Each release has a `SHA256SUMS` file and a build provenance attestation for
-every asset. The binaries are not code-signed, so check them like this:
+Each release (nightly included) has a `SHA256SUMS` file and a build
+provenance attestation for every asset in it. The binaries are not
+code-signed, so check them like this, in the folder you downloaded to:
 
 ```sh
 sha256sum -c SHA256SUMS --ignore-missing
-gh attestation verify fw16led-v0.1.0-linux-x86_64.tar.gz -R kejhy93/fw16-led
+gh attestation verify fw16led-vX.Y.Z-linux-x86_64.tar.gz -R kejhy93/fw16-led   # or fw16led-nightly-linux-x86_64.tar.gz
 ```
 
 ### Releasing
 
 1. Bump `__version__` in `fw16led/__init__.py` and move the `[Unreleased]`
    notes in `CHANGELOG.md` to a new `## [x.y.z] - YYYY-MM-DD` section.
-2. Commit to `main`, then `git tag vx.y.z && git push origin vx.y.z`.
-3. The Release workflow builds the assets and creates a draft release; review
-   it on GitHub and publish. Tags like `vx.y.z-rc.1` become pre-releases.
+2. Commit to `main`, then `git tag vx.y.z && git push origin vx.y.z`. The
+   tag must match `__version__` or the build fails.
+3. The Release workflow builds the binary tarball, wheel and sdist, and
+   creates a draft release with them, `SHA256SUMS` and provenance
+   attestations. Its notes are the version's `CHANGELOG.md` section followed
+   by GitHub's generated notes since the previous stable release, grouped by
+   PR label (see `.github/release.yml`). Review it on GitHub and publish.
+   Tags like `vx.y.z-rc.1` become pre-releases, and their generated notes
+   start at the previous release of any kind.
    Never move or reuse a tag; fix a bad release with a new patch version.
 
-Every push to `main` also updates the `nightly` pre-release: the workflow
-moves the `nightly` tag to the new commit and replaces its binary. That tag is
-the only one that ever moves. Nightly is never marked "Latest", so the install
-commands above keep getting the newest `vX.Y.Z` release.
+Every push to `main` also updates the `nightly` pre-release with just the
+binary tarball and `SHA256SUMS`: the workflow uploads the new files, removes
+stale ones, and then moves the `nightly` tag to the new commit. That tag is
+the only one that ever moves. A newer push cancels an older build but never a
+nightly that is already publishing. Nightly is never marked "Latest", so the
+install commands above keep getting the newest `vX.Y.Z` release.
+
+GitHub refuses to let the workflow move a tag across commits that change
+`.github/workflows/*`. If that happens, the nightly job fails with an error,
+the new binary is still published, but the `nightly` tag stays on the old
+commit until it is moved by hand:
+`git fetch origin && git push -f origin origin/main:refs/tags/nightly`.
+
+"Run workflow" on the Actions tab builds the same assets as a workflow
+artifact, without creating a release.
 
 ## Layout
 
@@ -571,6 +589,9 @@ commands above keep getting the newest `vX.Y.Z` release.
 - `fw16led/__main__.py`: CLI and frame loop
 - `archive/`: the original standalone scripts
 - `packaging/` and `.github/workflows/release.yml`: release builds (PyInstaller binary, wheel, sdist)
+- `.github/release.yml`: categories for the generated release notes
+- `CHANGELOG.md`: release history, copied into each release's notes
+- `LICENSE`: MIT license, shipped in the binary tarball
 
 ## Adding an effect
 
