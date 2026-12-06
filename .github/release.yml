@@ -1,6 +1,8 @@
 # Categories for GitHub's "Generate release notes". The release workflow
-# appends these notes below the version's CHANGELOG.md section. Merged PRs
-# are sorted by label.
+# appends these notes below the version's CHANGELOG.md section, so they use
+# the same order as CHANGELOG.md: breaking changes first, then Added /
+# Changed / Fixed / Removed. Merged PRs are sorted by label; a PR goes into
+# the first category that matches, and unlabelled PRs land in "Other changes".
 changelog:
   exclude:
     labels:
@@ -9,17 +11,26 @@ changelog:
     - title: Breaking changes
       labels:
         - breaking
+        - breaking-change
     - title: Added
       labels:
+        - added
         - enhancement
         - feature
+    - title: Changed
+      labels:
+        - changed
+        - dependencies
+        - refactor
     - title: Fixed
       labels:
+        - fixed
         - bug
         - fix
-    - title: Dependencies
+    - title: Removed
       labels:
-        - dependencies
+        - removed
+        - deprecation
     - title: Other changes
       labels:
         - "*"
