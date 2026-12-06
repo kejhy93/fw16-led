@@ -99,18 +99,15 @@ jobs:
           build/bin/fw16led --help > /dev/null
 
       # Asset names: fw16led-<label>-<os>-<arch>.tar.gz. tar keeps the
-      # executable bit; the archive holds the binary plus README (and LICENSE
-      # once the repository has one) in a same-named top-level folder.
+      # executable bit; the archive holds the binary, README.md and LICENSE in
+      # a same-named top-level folder.
       - name: Package binary
         env:
           LABEL: ${{ steps.version.outputs.label }}
         run: |
           name="fw16led-$LABEL-linux-x86_64"
           mkdir -p "build/pkg/$name"
-          cp build/bin/fw16led README.md "build/pkg/$name/"
-          for f in LICENSE LICENSE.md LICENSE.txt; do
-            if [ -f "$f" ]; then cp "$f" "build/pkg/$name/"; fi
-          done
+          cp build/bin/fw16led README.md LICENSE "build/pkg/$name/"
           tar -C build/pkg -czf "dist/$name.tar.gz" --owner=0 --group=0 "$name"
           tar -tzvf "dist/$name.tar.gz"
 
