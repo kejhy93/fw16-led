@@ -37,7 +37,7 @@ jobs:
     # fw16led only runs on Linux (termios + /sys serial discovery), so we only
     # build for Linux x86_64. The oldest supported runner keeps the glibc
     # requirement of the PyInstaller binary low.
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-26.04
     # A newer push to main cancels an older nightly *build*; tag builds and
     # workflow_dispatch runs are never cancelled (the event is part of the
     # group, so "Run workflow" on main can't cancel a nightly either). This
