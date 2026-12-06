@@ -553,7 +553,9 @@ gh attestation verify fw16led-vX.Y.Z-linux-x86_64.tar.gz -R kejhy93/fw16-led   #
 1. Bump `__version__` in `fw16led/__init__.py` and move the `[Unreleased]`
    notes in `CHANGELOG.md` to a new `## [x.y.z] - YYYY-MM-DD` section.
 2. Commit to `main`, then `git tag vx.y.z && git push origin vx.y.z`. The
-   tag must match `__version__` or the build fails.
+   tag must match `__version__` or the build fails. For a pre-release tag
+   only the part before the `-` must match (`v1.2.3-rc.1` with
+   `__version__ = "1.2.3"`).
 3. The Release workflow builds the binary tarball, wheel and sdist, and
    creates a draft release with them, `SHA256SUMS` and provenance
    attestations. Its notes are the version's `CHANGELOG.md` section followed

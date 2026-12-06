@@ -2,7 +2,8 @@
 # which the build job derives from the trigger:
 #
 # release: pushing a v* tag. Bump fw16led/__init__.py:__version__ (the tag
-#   must match it), then
+#   must match it; a pre-release tag v1.2.3-rc.1 needs __version__ 1.2.3),
+#   then
 #     git tag v1.2.3 && git push origin v1.2.3
 #   The workflow creates a DRAFT release with the binary tarball, wheel,
 #   sdist, SHA256SUMS and provenance attestations; review and publish it on
@@ -74,8 +75,10 @@ jobs:
           version=$(python -c 'import fw16led; print(fw16led.__version__)')
           if [ "$EVENT" = push ] && [ "$REF_TYPE" = tag ]; then
             channel=release
-            if [ "$REF_NAME" != "v$version" ]; then
-              echo "::error::Tag $REF_NAME does not match fw16led.__version__ ($version)"
+            # A pre-release tag (v1.2.3-rc.1) is checked by its base version:
+            # everything before the first "-" must equal "v$version".
+            if [ "${REF_NAME%%-*}" != "v$version" ]; then
+              echo "::error::Tag $REF_NAME does not match fw16led.__version__ ($version): expected v$version or v$version-<suffix>"
               exit 1
             fi
             label=$REF_NAME
