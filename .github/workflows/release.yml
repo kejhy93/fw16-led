@@ -114,12 +114,22 @@ jobs:
           tar -C build/pkg -czf "dist/$name.tar.gz" --owner=0 --group=0 "$name"
           tar -tzvf "dist/$name.tar.gz"
 
-      - name: Write SHA256SUMS
+      # Nightly ships only the standalone binary: the wheel and sdist carry the
+      # last released version number and would be misleading there. They are
+      # still built above, so packaging breakage shows up on main.
+      # SHA256SUMS lists exactly the assets that get attested and published.
+      - name: Select assets and write SHA256SUMS
+        env:
+          CHANNEL: ${{ steps.version.outputs.channel }}
         run: |
+          if [ "$CHANNEL" = nightly ]; then
+            find dist -type f ! -name 'fw16led-nightly-*' -delete
+          fi
           cd dist
           sha256sum -- * > SHA256SUMS
           cat SHA256SUMS
 
+      # Attests every file in SHA256SUMS (only the binary tarball on nightly).
       # Verify a download with: gh attestation verify <file> -R OWNER/REPO
       - name: Attest build provenance
         if: steps.version.outputs.channel != 'dev'
@@ -196,15 +206,6 @@ jobs:
         with:
           name: dist
           path: dist
-
-      # Nightly ships only the standalone binary: the wheel and sdist carry the
-      # last released version number and would be misleading here.
-      - name: Select nightly assets
-        run: |
-          find dist -type f ! -name 'fw16led-nightly-*' -delete
-          cd dist
-          sha256sum -- * > SHA256SUMS
-          cat SHA256SUMS
 
       - name: Update nightly release
         env:
