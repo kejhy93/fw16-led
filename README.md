@@ -499,9 +499,55 @@ Ctrl+C blanks the modules.
 
 ## Install
 
-No install needed. `~/.local/bin/fw16led` is a symlink to `fw16led.sh`, which runs
-the package from this folder. `matrix-rain` and `christmas-matrix` in
-`~/.local/bin` are wrappers kept for old habits. Alternatively: `pip install --user -e .`
+fw16led runs on Linux only (it talks to the modules over `/dev/ttyACM*` and
+reads `/sys`). Releases are on the
+[Releases page](https://github.com/kejhy93/fw16-led/releases).
+
+**Standalone binary (Linux x86_64, no Python needed)**: put the latest
+`fw16led` in `~/.local/bin`:
+
+```sh
+curl -fsSL https://api.github.com/repos/kejhy93/fw16-led/releases/latest | grep -o 'https://[^"]*-linux-x86_64\.tar\.gz' | xargs curl -fsSL | tar -xz --strip-components=1 --wildcards -C ~/.local/bin '*/fw16led'
+```
+
+or, with the GitHub CLI:
+
+```sh
+gh release download -R kejhy93/fw16-led -p '*-linux-x86_64.tar.gz' -O - | tar -xz --strip-components=1 --wildcards -C ~/.local/bin '*/fw16led'
+```
+
+**With pipx (any Python >= 3.9)**:
+
+```sh
+pipx install git+https://github.com/kejhy93/fw16-led@v0.1.0   # or the .whl from a release
+```
+
+**From a clone**: no install needed. Symlink `fw16led.sh` into your PATH (it runs
+the package from the clone), e.g. `ln -s "$PWD/fw16led.sh" ~/.local/bin/fw16led`,
+or `pip install --user -e .`
+
+Check with `fw16led --version`. Your user needs read/write access to the
+serial devices; if you get "Permission denied", add yourself to the group that
+owns `/dev/ttyACM*` (usually `dialout`, or `uucp` on Arch) and log in again.
+
+### Verifying a download
+
+Each release has a `SHA256SUMS` file and a build provenance attestation for
+every asset. The binaries are not code-signed, so check them like this:
+
+```sh
+sha256sum -c SHA256SUMS --ignore-missing
+gh attestation verify fw16led-v0.1.0-linux-x86_64.tar.gz -R kejhy93/fw16-led
+```
+
+### Releasing
+
+1. Bump `__version__` in `fw16led/__init__.py` and move the `[Unreleased]`
+   notes in `CHANGELOG.md` to a new `## [x.y.z] - YYYY-MM-DD` section.
+2. Commit to `main`, then `git tag vx.y.z && git push origin vx.y.z`.
+3. The Release workflow builds the assets and creates a draft release; review
+   it on GitHub and publish. Tags like `vx.y.z-rc.1` become pre-releases.
+   Never move or reuse a tag; fix a bad release with a new patch version.
 
 ## Layout
 
@@ -512,6 +558,7 @@ the package from this folder. `matrix-rain` and `christmas-matrix` in
 - `fw16led/font.py`: the 3x5 pixel font shared by the effects
 - `fw16led/__main__.py`: CLI and frame loop
 - `archive/`: the original standalone scripts
+- `packaging/` and `.github/workflows/release.yml`: release builds (PyInstaller binary, wheel, sdist)
 
 ## Adding an effect
 
