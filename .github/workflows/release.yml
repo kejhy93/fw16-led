@@ -1,0 +1,345 @@
+# Build fw16led and publish it. What happens depends on the build channel,
+# which the build job derives from the trigger:
+#
+# release: pushing a v* tag. Bump fw16led/__init__.py:__version__ (the tag
+#   must match it; a pre-release tag v1.2.3-rc.1 needs __version__ 1.2.3),
+#   then
+#     git tag v1.2.3 && git push origin v1.2.3
+#   The workflow creates a DRAFT release with the binary tarball, wheel,
+#   sdist, SHA256SUMS and provenance attestations; review and publish it on
+#   GitHub. Tags with a "-" suffix (v1.2.3-rc.1) become pre-releases. Notes
+#   are the version's CHANGELOG.md section plus generated notes since the
+#   previous stable release (previous release of any kind for a pre-release).
+#
+# nightly: every push to main refreshes the rolling "nightly" pre-release.
+#   The new binary tarball and SHA256SUMS are uploaded (stale assets
+#   removed) before the nightly tag is moved to the new commit, so
+#     https://github.com/OWNER/REPO/releases/download/nightly/fw16led-nightly-linux-x86_64.tar.gz
+#   always serves the newest build. A newer push cancels an older nightly
+#   build but never a publish in progress; publishes queue instead.
+#
+# dev: "Run workflow" (workflow_dispatch), on any ref, builds the same assets
+#   as a workflow artifact for testing (kept 7 days); it never creates a
+#   release and is not attested.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    # fw16led only runs on Linux (termios + /sys serial discovery), so we only
+    # build for Linux x86_64. The oldest supported runner keeps the glibc
+    # requirement of the PyInstaller binary low.
+    runs-on: ubuntu-22.04
+    # A newer push to main cancels an older nightly *build*; tag builds and
+    # workflow_dispatch runs are never cancelled (the event is part of the
+    # group, so "Run workflow" on main can't cancel a nightly either). This
+    # is job-level on purpose: workflow-level cancel-in-progress would cancel
+    # the whole run, including a nightly job that is halfway through
+    # publishing. Job outputs are not available here, hence github.*.
+    concurrency:
+      group: build-${{ github.event_name }}-${{ github.ref }}
+      cancel-in-progress: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    # No OIDC or attestation permissions here: this job runs the code of
+    # whatever ref was built, including unreviewed refs via "Run workflow".
+    # Attestation is the separate attest job below.
+    permissions:
+      contents: read
+    outputs:
+      channel: ${{ steps.version.outputs.channel }}
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      # channel: release (push of a v* tag), nightly (push to main) or dev
+      # (anything else, e.g. "Run workflow"). Later steps and jobs key off it.
+      # label is the version part of the asset names; version is
+      # fw16led.__version__.
+      - name: Determine version
+        id: version
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          version=$(python -c 'import fw16led; print(fw16led.__version__)')
+          if [ "$EVENT" = push ] && [ "$REF_TYPE" = tag ]; then
+            channel=release
+            # A pre-release tag (v1.2.3-rc.1) is checked by its base version:
+            # everything before the first "-" must equal "v$version".
+            if [ "${REF_NAME%%-*}" != "v$version" ]; then
+              echo "::error::Tag $REF_NAME does not match fw16led.__version__ ($version): expected v$version or v$version-<suffix>"
+              exit 1
+            fi
+            label=$REF_NAME
+          elif [ "$EVENT" = push ] && [ "$REF" = refs/heads/main ]; then
+            channel=nightly
+            # Fixed asset name so the nightly download URL never changes.
+            label=nightly
+          else
+            channel=dev
+            label="v$version-dev.$(git rev-parse --short HEAD)"
+          fi
+          {
+            echo "channel=$channel"
+            echo "version=$version"
+            echo "label=$label"
+          } >> "$GITHUB_OUTPUT"
+          echo "Building $label ($channel channel, version $version)"
+
+      - name: Install build tools
+        run: python -m pip install --upgrade build pyinstaller
+
+      - name: Build wheel and sdist
+        run: python -m build --outdir dist .
+
+      - name: Build standalone binary
+        run: |
+          pyinstaller --onefile --name fw16led --paths . \
+            --distpath build/bin --workpath build/pyinstaller --specpath build \
+            packaging/pyinstaller_entry.py
+          build/bin/fw16led --version
+          build/bin/fw16led --help > /dev/null
+
+      # Asset names: fw16led-<label>-<os>-<arch>.tar.gz. tar keeps the
+      # executable bit; the archive holds the binary, README.md and LICENSE in
+      # a same-named top-level folder.
+      - name: Package binary
+        env:
+          LABEL: ${{ steps.version.outputs.label }}
+        run: |
+          name="fw16led-$LABEL-linux-x86_64"
+          mkdir -p "build/pkg/$name"
+          cp build/bin/fw16led README.md LICENSE "build/pkg/$name/"
+          tar -C build/pkg -czf "dist/$name.tar.gz" --owner=0 --group=0 "$name"
+          tar -tzvf "dist/$name.tar.gz"
+
+      # Nightly ships only the standalone binary: the wheel and sdist carry the
+      # last released version number and would be misleading there. They are
+      # still built above, so packaging breakage shows up on main.
+      # SHA256SUMS lists the other assets. dist/ (assets plus SHA256SUMS) is
+      # then uploaded as the artifact and never changed again: attest attests
+      # exactly these files and release/nightly publish exactly these files.
+      - name: Select assets and write SHA256SUMS
+        env:
+          CHANNEL: ${{ steps.version.outputs.channel }}
+        run: |
+          if [ "$CHANNEL" = nightly ]; then
+            find dist -type f ! -name 'fw16led-nightly-*' -delete
+          fi
+          cd dist
+          sha256sum -- * > SHA256SUMS
+          cat SHA256SUMS
+
+      # Release and nightly artifacts only hand dist/ to the attest and
+      # publish jobs (the files end up on the release), so keep them 2 days
+      # (enough to re-run a failed publish job); "Run workflow" test builds
+      # are the only copy, so keep them 7 days.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: dist/*
+          if-no-files-found: error
+          retention-days: ${{ steps.version.outputs.channel == 'dev' && 7 || 2 }}
+
+  # The only job with OIDC (id-token) and attestation permissions. It runs no
+  # code from the repository: it downloads the built files and attests them.
+  # Only release and nightly builds (tag push / push to main) are attested;
+  # release and nightly wait for it, so nothing is published unattested.
+  attest:
+    if: needs.build.outputs.channel == 'release' || needs.build.outputs.channel == 'nightly'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist
+
+      # Attests every published file, SHA256SUMS included (on nightly: the
+      # binary tarball and SHA256SUMS).
+      # Verify a download with: gh attestation verify <file> -R OWNER/REPO
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: dist/*
+
+  release:
+    if: needs.build.outputs.channel == 'release'
+    needs: [build, attest]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: CHANGELOG.md
+          sparse-checkout-cone-mode: false
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist
+
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          # Release notes: the "## [x.y.z]" section of CHANGELOG.md, followed
+          # by GitHub's generated notes (categories in .github/release.yml).
+          awk -v ver="${TAG#v}" '
+            index($0, "## [" ver "]") == 1 { found = 1; next }
+            found && /^## \[/ { exit }
+            found && /^\[[^]]+\]: / { exit }
+            found { print }
+          ' CHANGELOG.md > notes.md
+          if ! grep -q '[^[:space:]]' notes.md; then
+            echo "::warning::No CHANGELOG.md section for $TAG; using generated notes only"
+            : > notes.md
+          fi
+
+          # Generated notes start at the published v* release that comes
+          # right before $TAG in version order (never "nightly"; drafts and
+          # $TAG itself are ignored). A stable release compares against the
+          # previous stable one, so v0.2.0 covers everything since v0.1.x,
+          # not since v0.2.0-rc.2; a newer maintenance line such as v1.0.0
+          # does not matter. A pre-release compares against the previous
+          # release of any kind. For sort -V the first "-" becomes "~", which
+          # sorts before the end of the string (0.2.0~rc.2 < 0.2.0); git tags
+          # cannot contain "~", so it maps back unambiguously.
+          prerelease=()
+          candidates='^v[0-9][^-]*$'
+          case "$TAG" in
+            *-*)
+              prerelease=(--prerelease)
+              candidates='^v[0-9]'
+              ;;
+          esac
+          published=$(gh release list --exclude-drafts --limit 1000 \
+            --json tagName -q '.[].tagName')
+          prev=$(
+            {
+              printf '%s\n' "$published" | grep -E "$candidates" | grep -vxF "$TAG"
+              echo "$TAG"
+            } | sed 's/-/~/' | sort -V | sed 's/~/-/' |
+              awk -v tag="$TAG" '$0 == tag { print prev; exit } { prev = $0 }'
+          )
+          echo "Previous release for the generated notes: ${prev:-none}"
+          generate=(-f tag_name="$TAG")
+          if [ -n "$prev" ]; then
+            generate+=(-f previous_tag_name="$prev")
+          fi
+
+          # Generate the notes explicitly and append them to the CHANGELOG
+          # section, so the release only ever gets --notes-file.
+          gh api "repos/$GH_REPO/releases/generate-notes" "${generate[@]}" \
+            -q .body > generated.md
+          if [ -s notes.md ]; then
+            echo >> notes.md
+          fi
+          cat generated.md >> notes.md
+          cat notes.md
+
+          # Safe to re-run: an existing draft for $TAG (e.g. from a run that
+          # failed halfway through uploading) is completed instead of
+          # creating a second one. A published release is never touched.
+          release=(--title "fw16led $TAG" --notes-file notes.md "${prerelease[@]}")
+          if ! draft=$(gh release view "$TAG" --json isDraft -q .isDraft 2> view.err); then
+            if ! grep -qi 'not found' view.err; then
+              cat view.err >&2
+              exit 1
+            fi
+            gh release create "$TAG" dist/* --draft --verify-tag "${release[@]}"
+          elif [ "$draft" != true ]; then
+            echo "::error::Release $TAG is already published; not overwriting it. Fix a bad release with a new patch version."
+            exit 1
+          else
+            echo "Draft release $TAG already exists; updating its assets and notes"
+            gh release upload "$TAG" dist/* --clobber
+            # The draft must hold exactly the files in dist/ (and SHA256SUMS).
+            gh release view "$TAG" --json assets -q '.assets[].name' > assets.txt
+            while read -r asset; do
+              [ -e "dist/$asset" ] || gh release delete-asset "$TAG" "$asset" --yes
+            done < assets.txt
+            gh release edit "$TAG" --draft "${release[@]}"
+          fi
+
+  # Rolling pre-release for every commit on main. Edited in place (not deleted
+  # and recreated) so watchers are not notified on every commit. Pre-releases
+  # are never marked "Latest", so releases/latest keeps pointing at vX.Y.Z.
+  nightly:
+    if: needs.build.outputs.channel == 'nightly'
+    needs: [build, attest]
+    runs-on: ubuntu-latest
+    # Publishing is never interrupted: a newer nightly waits for this one to
+    # finish (if several queue up, only the newest pending run is kept).
+    concurrency:
+      group: nightly-publish
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist
+
+      - name: Update nightly release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          SERVER: ${{ github.server_url }}
+        run: |
+          set -o pipefail
+          short=${SHA:0:7}
+          cat > notes.md <<EOF
+          Automatic build of [\`$short\`]($SERVER/$GH_REPO/commit/$SHA) on \`main\`, $(date -u '+%Y-%m-%d %H:%M UTC').
+
+          **Unstable:** built from every commit to main and replaced by the next one.
+          For a stable version use the latest \`vX.Y.Z\` release.
+          EOF
+
+          release=(--prerelease --title "fw16led nightly ($short)" --notes-file notes.md)
+          if ! gh release view nightly > /dev/null 2>&1; then
+            gh release create nightly dist/* --target "$SHA" "${release[@]}"
+            exit 0
+          fi
+
+          # Assets first, then the tag: if moving the tag fails, the release
+          # still serves the new binary rather than the old one.
+          gh release upload nightly dist/* --clobber
+          gh release view nightly --json assets -q '.assets[].name' |
+            while read -r asset; do
+              [ -e "dist/$asset" ] || gh release delete-asset nightly "$asset" --yes
+            done
+
+          tag_moved=true
+          if ! gh api -X PATCH "repos/$GH_REPO/git/refs/tags/nightly" \
+              -f sha="$SHA" -F force=true > /dev/null; then
+            tag_moved=false
+            echo "::error::Could not move the nightly tag to $short. The new binary is already uploaded, but the tag (and its source archives) still point at the old commit. Likely cause: GitHub refuses ref updates from GITHUB_TOKEN when the commits between the old and new target change .github/workflows/*. Later nightlies fail the same way until the tag is moved past that change by hand: git fetch origin && git push -f origin $SHA:refs/tags/nightly"
+          fi
+
+          # Title and notes describe the uploaded binary either way.
+          gh release edit nightly "${release[@]}"
+          # Fail the job so a stale tag doesn't go unnoticed.
+          [ "$tag_moved" = true ]

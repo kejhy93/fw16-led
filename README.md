@@ -499,9 +499,90 @@ Ctrl+C blanks the modules.
 
 ## Install
 
-No install needed. `~/.local/bin/fw16led` is a symlink to `fw16led.sh`, which runs
-the package from this folder. `matrix-rain` and `christmas-matrix` in
-`~/.local/bin` are wrappers kept for old habits. Alternatively: `pip install --user -e .`
+fw16led runs on Linux only (it talks to the modules over `/dev/ttyACM*` and
+reads `/sys`). Releases are on the
+[Releases page](https://github.com/kejhy93/fw16-led/releases).
+
+**Standalone binary (Linux x86_64, no Python needed)**: put the latest
+`fw16led` in `~/.local/bin`:
+
+```sh
+mkdir -p ~/.local/bin && curl -fsSL https://api.github.com/repos/kejhy93/fw16-led/releases/latest | grep -o 'https://[^"]*-linux-x86_64\.tar\.gz' | xargs curl -fsSL | tar -xz --strip-components=1 --wildcards -C ~/.local/bin '*/fw16led'
+```
+
+or, with the GitHub CLI:
+
+```sh
+mkdir -p ~/.local/bin && gh release download -R kejhy93/fw16-led -p '*-linux-x86_64.tar.gz' -O - | tar -xz --strip-components=1 --wildcards -C ~/.local/bin '*/fw16led'
+```
+
+**Nightly build**: the `nightly` pre-release is rebuilt from every commit to
+`main`. It has the newest changes but may be broken:
+
+```sh
+mkdir -p ~/.local/bin && curl -fsSL https://github.com/kejhy93/fw16-led/releases/download/nightly/fw16led-nightly-linux-x86_64.tar.gz | tar -xz --strip-components=1 -C ~/.local/bin fw16led-nightly-linux-x86_64/fw16led
+```
+
+**With pipx (any Python >= 3.9)**:
+
+```sh
+pipx install git+https://github.com/kejhy93/fw16-led@vX.Y.Z   # a release tag, or the .whl from a release
+```
+
+**From a clone**: no install needed. Symlink `fw16led.sh` into your PATH (it runs
+the package from the clone), e.g. `mkdir -p ~/.local/bin && ln -s "$PWD/fw16led.sh" ~/.local/bin/fw16led`,
+or `pip install --user -e .`
+
+Check with `fw16led --version`. Your user needs read/write access to the
+serial devices; if you get "Permission denied", add yourself to the group that
+owns `/dev/ttyACM*` (usually `dialout`, or `uucp` on Arch) and log in again.
+
+### Verifying a download
+
+Each release (nightly included) has a `SHA256SUMS` file and a build
+provenance attestation for every asset, `SHA256SUMS` included. The binaries
+are not code-signed, so check them like this, in the folder you downloaded
+to:
+
+```sh
+gh attestation verify SHA256SUMS -R kejhy93/fw16-led
+sha256sum -c SHA256SUMS --ignore-missing
+gh attestation verify fw16led-vX.Y.Z-linux-x86_64.tar.gz -R kejhy93/fw16-led   # or fw16led-nightly-linux-x86_64.tar.gz
+```
+
+### Releasing
+
+1. Bump `__version__` in `fw16led/__init__.py` and move the `[Unreleased]`
+   notes in `CHANGELOG.md` to a new `## [x.y.z] - YYYY-MM-DD` section.
+2. Commit to `main`, then `git tag vx.y.z && git push origin vx.y.z`. The
+   tag must match `__version__` or the build fails. For a pre-release tag
+   only the part before the `-` must match (`v1.2.3-rc.1` with
+   `__version__ = "1.2.3"`).
+3. The Release workflow builds the binary tarball, wheel and sdist, and
+   creates a draft release with them, `SHA256SUMS` and provenance
+   attestations. Its notes are the version's `CHANGELOG.md` section followed
+   by GitHub's generated notes since the previous stable release, grouped by
+   PR label (see `.github/release.yml`). Review it on GitHub and publish.
+   Tags like `vx.y.z-rc.1` become pre-releases, and their generated notes
+   start at the previous release of any kind. If the run fails, re-run it:
+   it completes the existing draft, and never changes a published release.
+   Never move or reuse a tag; fix a bad release with a new patch version.
+
+Every push to `main` also updates the `nightly` pre-release with just the
+binary tarball and `SHA256SUMS`: the workflow uploads the new files, removes
+stale ones, and then moves the `nightly` tag to the new commit. That tag is
+the only one that ever moves. A newer push cancels an older build but never a
+nightly that is already publishing. Nightly is never marked "Latest", so the
+install commands above keep getting the newest `vX.Y.Z` release.
+
+GitHub refuses to let the workflow move a tag across commits that change
+`.github/workflows/*`. If that happens, the nightly job fails with an error,
+the new binary is still published, but the `nightly` tag stays on the old
+commit until it is moved by hand:
+`git fetch origin && git push -f origin origin/main:refs/tags/nightly`.
+
+"Run workflow" on the Actions tab builds the same assets as a workflow
+artifact (kept for 7 days), without creating a release.
 
 ## Layout
 
@@ -512,6 +593,10 @@ the package from this folder. `matrix-rain` and `christmas-matrix` in
 - `fw16led/font.py`: the 3x5 pixel font shared by the effects
 - `fw16led/__main__.py`: CLI and frame loop
 - `archive/`: the original standalone scripts
+- `packaging/` and `.github/workflows/release.yml`: release builds (PyInstaller binary, wheel, sdist)
+- `.github/release.yml`: categories for the generated release notes
+- `CHANGELOG.md`: release history, copied into each release's notes
+- `LICENSE`: MIT license, shipped in the binary tarball
 
 ## Adding an effect
 
@@ -527,3 +612,7 @@ Then add it to `EFFECTS` in `effects/__init__.py`.
 - Frames use greyscale columns: `32 AC 07 <col> <34 bytes>` ×9, then `32 AC 08 00` to commit.
 - Wake the modules with `32 AC 03 00` first. They may be asleep.
 - Sorting the modules by USB path puts the right one first on this laptop, so `find_panels()` reverses that order.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

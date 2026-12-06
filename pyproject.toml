@@ -1,16 +1,21 @@
 [project]
 name = "fw16led"
-version = "0.1.0"
+dynamic = ["version"]
 description = "Effects for the Framework 16 LED Matrix input modules"
 requires-python = ">=3.9"
+license = "MIT"
+license-files = ["LICENSE"]
 dependencies = []
 
 [project.scripts]
 fw16led = "fw16led.__main__:main"
 
 [build-system]
-requires = ["setuptools>=61"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
 include = ["fw16led*"]
+
+[tool.setuptools.dynamic]
+version = {attr = "fw16led.__version__"}

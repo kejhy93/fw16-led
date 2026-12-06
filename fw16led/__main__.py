@@ -7,12 +7,14 @@
     fw16led off
 
 Shared options (after the effect name): --fps, --brightness, --swap, --port.
+fw16led --version prints the version.
 """
 import argparse
 import signal
 import sys
 import time
 
+from . import __version__
 from .effects import EFFECTS
 from .panels import Display, find_panels
 
@@ -20,6 +22,7 @@ from .panels import Display, find_panels
 def build_parser():
     ap = argparse.ArgumentParser(prog="fw16led", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     sub = ap.add_subparsers(dest="effect", required=True, metavar="EFFECT")
 
     common = argparse.ArgumentParser(add_help=False)
