@@ -252,9 +252,29 @@ jobs:
           cat generated.md >> notes.md
           cat notes.md
 
-          gh release create "$TAG" dist/* \
-            --draft --verify-tag "${prerelease[@]}" \
-            --title "fw16led $TAG" --notes-file notes.md
+          # Safe to re-run: an existing draft for $TAG (e.g. from a run that
+          # failed halfway through uploading) is completed instead of
+          # creating a second one. A published release is never touched.
+          release=(--title "fw16led $TAG" --notes-file notes.md "${prerelease[@]}")
+          if ! draft=$(gh release view "$TAG" --json isDraft -q .isDraft 2> view.err); then
+            if ! grep -qi 'not found' view.err; then
+              cat view.err >&2
+              exit 1
+            fi
+            gh release create "$TAG" dist/* --draft --verify-tag "${release[@]}"
+          elif [ "$draft" != true ]; then
+            echo "::error::Release $TAG is already published; not overwriting it. Fix a bad release with a new patch version."
+            exit 1
+          else
+            echo "Draft release $TAG already exists; updating its assets and notes"
+            gh release upload "$TAG" dist/* --clobber
+            # The draft must hold exactly the files in dist/ (and SHA256SUMS).
+            gh release view "$TAG" --json assets -q '.assets[].name' > assets.txt
+            while read -r asset; do
+              [ -e "dist/$asset" ] || gh release delete-asset "$TAG" "$asset" --yes
+            done < assets.txt
+            gh release edit "$TAG" --draft "${release[@]}"
+          fi
 
   # Rolling pre-release for every commit on main. Edited in place (not deleted
   # and recreated) so watchers are not notified on every commit. Pre-releases

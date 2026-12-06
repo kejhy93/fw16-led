@@ -564,7 +564,8 @@ gh attestation verify fw16led-vX.Y.Z-linux-x86_64.tar.gz -R kejhy93/fw16-led   #
    by GitHub's generated notes since the previous stable release, grouped by
    PR label (see `.github/release.yml`). Review it on GitHub and publish.
    Tags like `vx.y.z-rc.1` become pre-releases, and their generated notes
-   start at the previous release of any kind.
+   start at the previous release of any kind. If the run fails, re-run it:
+   it completes the existing draft, and never changes a published release.
    Never move or reuse a tag; fix a bad release with a new patch version.
 
 Every push to `main` also updates the `nightly` pre-release with just the
