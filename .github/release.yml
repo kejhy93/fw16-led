@@ -1,0 +1,25 @@
+# Categories for GitHub's "Generate release notes". The release workflow
+# appends these notes below the version's CHANGELOG.md section. Merged PRs
+# are sorted by label.
+changelog:
+  exclude:
+    labels:
+      - ignore-for-release
+  categories:
+    - title: Breaking changes
+      labels:
+        - breaking
+    - title: Added
+      labels:
+        - enhancement
+        - feature
+    - title: Fixed
+      labels:
+        - bug
+        - fix
+    - title: Dependencies
+      labels:
+        - dependencies
+    - title: Other changes
+      labels:
+        - "*"

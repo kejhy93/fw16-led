@@ -113,6 +113,11 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: CHANGELOG.md
+          sparse-checkout-cone-mode: false
+
       - uses: actions/download-artifact@v8
         with:
           name: dist
@@ -124,8 +129,21 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
         run: |
+          # Release notes: the "## [x.y.z]" section of CHANGELOG.md, followed
+          # by GitHub's generated notes (categories in .github/release.yml).
+          awk -v ver="${TAG#v}" '
+            index($0, "## [" ver "]") == 1 { found = 1; next }
+            found && /^## \[/ { exit }
+            found && /^\[[^]]+\]: / { exit }
+            found { print }
+          ' CHANGELOG.md > notes.md
+          if ! grep -q '[^[:space:]]' notes.md; then
+            echo "::warning::No CHANGELOG.md section for $TAG; using generated notes only"
+          fi
+          cat notes.md
+
           prerelease=()
           case "$TAG" in *-*) prerelease=(--prerelease) ;; esac
           gh release create "$TAG" dist/* \
             --draft --verify-tag "${prerelease[@]}" \
-            --title "fw16led $TAG" --generate-notes
+            --title "fw16led $TAG" --notes-file notes.md --generate-notes
