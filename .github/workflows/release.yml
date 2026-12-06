@@ -23,18 +23,21 @@ on:
 permissions:
   contents: read
 
-# A newer commit on main supersedes an older nightly build; tag builds are
-# never cancelled.
-concurrency:
-  group: release-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref == 'refs/heads/main' }}
-
 jobs:
   build:
     # fw16led only runs on Linux (termios + /sys serial discovery), so we only
     # build for Linux x86_64. The oldest supported runner keeps the glibc
     # requirement of the PyInstaller binary low.
     runs-on: ubuntu-22.04
+    # A newer push to main cancels an older nightly *build*; tag builds and
+    # workflow_dispatch runs are never cancelled (the event is part of the
+    # group, so "Run workflow" on main can't cancel a nightly either). This
+    # is job-level on purpose: workflow-level cancel-in-progress would cancel
+    # the whole run, including a nightly job that is halfway through
+    # publishing. Job outputs are not available here, hence github.*.
+    concurrency:
+      group: build-${{ github.event_name }}-${{ github.ref }}
+      cancel-in-progress: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write      # build provenance attestation
@@ -196,6 +199,11 @@ jobs:
     if: needs.build.outputs.channel == 'nightly'
     needs: build
     runs-on: ubuntu-latest
+    # Publishing is never interrupted: a newer nightly waits for this one to
+    # finish (if several queue up, only the newest pending run is kept).
+    concurrency:
+      group: nightly-publish
+      cancel-in-progress: false
     permissions:
       contents: write
     steps:
@@ -211,6 +219,7 @@ jobs:
           SHA: ${{ github.sha }}
           SERVER: ${{ github.server_url }}
         run: |
+          set -o pipefail
           short=${SHA:0:7}
           cat > notes.md <<EOF
           Automatic build of [\`$short\`]($SERVER/$GH_REPO/commit/$SHA) on \`main\`, $(date -u '+%Y-%m-%d %H:%M UTC').
@@ -219,18 +228,28 @@ jobs:
           For a stable version use the latest \`vX.Y.Z\` release.
           EOF
 
-          if gh release view nightly > /dev/null 2>&1; then
-            # Move the tag to this commit, then replace the assets and notes.
-            gh api -X PATCH "repos/$GH_REPO/git/refs/tags/nightly" \
-              -f sha="$SHA" -F force=true > /dev/null
-            gh release upload nightly dist/* --clobber
-            gh release view nightly --json assets -q '.assets[].name' |
-              while read -r asset; do
-                [ -e "dist/$asset" ] || gh release delete-asset nightly "$asset" --yes
-              done
-            gh release edit nightly --prerelease --title "fw16led nightly ($short)" \
-              --notes-file notes.md
-          else
-            gh release create nightly dist/* --target "$SHA" --prerelease \
-              --title "fw16led nightly ($short)" --notes-file notes.md
+          release=(--prerelease --title "fw16led nightly ($short)" --notes-file notes.md)
+          if ! gh release view nightly > /dev/null 2>&1; then
+            gh release create nightly dist/* --target "$SHA" "${release[@]}"
+            exit 0
           fi
+
+          # Assets first, then the tag: if moving the tag fails, the release
+          # still serves the new binary rather than the old one.
+          gh release upload nightly dist/* --clobber
+          gh release view nightly --json assets -q '.assets[].name' |
+            while read -r asset; do
+              [ -e "dist/$asset" ] || gh release delete-asset nightly "$asset" --yes
+            done
+
+          tag_moved=true
+          if ! gh api -X PATCH "repos/$GH_REPO/git/refs/tags/nightly" \
+              -f sha="$SHA" -F force=true > /dev/null; then
+            tag_moved=false
+            echo "::error::Could not move the nightly tag to $short. The new binary is already uploaded, but the tag (and its source archives) still point at the old commit. Likely cause: GitHub refuses ref updates from GITHUB_TOKEN when the commits between the old and new target change .github/workflows/*. Later nightlies fail the same way until the tag is moved past that change by hand: git fetch origin && git push -f origin $SHA:refs/tags/nightly"
+          fi
+
+          # Title and notes describe the uploaded binary either way.
+          gh release edit nightly "${release[@]}"
+          # Fail the job so a stale tag doesn't go unnoticed.
+          [ "$tag_moved" = true ]
