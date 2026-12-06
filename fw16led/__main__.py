@@ -3,6 +3,7 @@
     fw16led rain [--density 1.0] [--speed 1.0]
     fw16led christmas [--snow 1.0]
     fw16led life [--speed 10] [--pattern acorn]
+    fw16led dash [--screens digital,cpu,ram,temp,gpu,binary,fan,net,bat] [--duration 15]
     fw16led off
 
 Shared options (after the effect name): --fps, --brightness, --swap, --port.
@@ -51,8 +52,6 @@ def main(argv=None):
         display.close()
         return
 
-    effect = EFFECTS[args.effect](display.width, display.height, args)
-
     running = True
 
     def stop(*_):
@@ -62,9 +61,11 @@ def main(argv=None):
     signal.signal(signal.SIGINT, stop)
     signal.signal(signal.SIGTERM, stop)
 
-    frame_time = 1.0 / args.fps
-    start = last = time.monotonic()
     try:
+        # inside the try: an effect rejecting its options must still blank the panels
+        effect = EFFECTS[args.effect](display.width, display.height, args)
+        frame_time = 1.0 / args.fps
+        start = last = time.monotonic()
         while running:
             now = time.monotonic()
             effect.update(min(now - last, 0.1))

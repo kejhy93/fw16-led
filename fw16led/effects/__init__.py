@@ -9,7 +9,8 @@ An effect is a class with:
     render(t)          -- return canvas[x][y] of floats in 0..1
 """
 from .christmas import Christmas
+from .dash import Dash
 from .life import Life
 from .rain import MatrixRain
 
-EFFECTS = {cls.name: cls for cls in (MatrixRain, Christmas, Life)}
+EFFECTS = {cls.name: cls for cls in (MatrixRain, Christmas, Life, Dash)}

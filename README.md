@@ -8,8 +8,490 @@ standard library only.
 fw16led rain        [--density 1.0] [--speed 1.0]
 fw16led christmas   [--snow 1.0]
 fw16led life        [--speed 10] [--density 0.3] [--pattern random|glider|rpent|acorn|lwss|pulsar] [--linger 2]
+fw16led dash        [--screens digital,cpu,ram,temp,gpu,binary,fan,net,bat] [--duration 15]
+                    [--transition slide|fade|none] [--no-titles] [--12h]
+                    [--alert-temp 0] [--alert-battery 10]
 fw16led off
 ```
+
+### dash
+
+Rotates through clock and hardware screens (default brightness 120, 15 s per screen). Hardware screens open with a title card
+(CPU, RAM, ...) and show two numbers in the top rows (left | right):
+
+| screen    | shows                                                        | header              |
+|-----------|--------------------------------------------------------------|---------------------|
+| `digital` | big HH (left) and MM (right), seconds bar on the bottom row  |                     |
+| `binary`  | BCD binary clock, hours left, minutes right, seconds bar     |                     |
+| `cpu`     | one bar per thread (8 per panel) with peak dots ¹            | total % / busiest % |
+| `ram`     | liquid tanks: RAM left, swap right                           | RAM % / swap %      |
+| `temp`    | thermometers C=CPU N=NVMe / G=GPU A=ambient, 30-100 C        | CPU C / GPU C       |
+| `gpu`     | scrolling load history, I=iGPU left, D=dGPU right ²          | iGPU % / dGPU %     |
+| `fan`     | rotors spinning at the real fan RPM, with airflow            | RPM/100 per fan     |
+| `net`     | download falls down the left, upload rises on the right      | arrow + B/K/M/G     |
+| `bat`     | battery icon (pulses when charging, blinks when low) + %     |                     |
+
+¹ More than 16 threads are averaged in 16 groups of neighbouring threads, one bar each.
+² A rolling history of the last 11 s of samples. The dGPU only has readings while
+`gpu` or `temp` is shown (see below); the rest of its history is empty. GPU load and
+temperature come from the amdgpu driver (`gpu_busy_percent`); other GPUs show `--`.
+
+#### What the screens look like
+
+Rendered from the real code with fixed sensor values. Each block is both modules side by side
+(18×34 LEDs); `│` is the gap between them. `██` bright, `▓▓` medium, `░░` dim.
+
+<details>
+<summary>Title card</summary>
+
+Shown for a second before each hardware screen (here `CPU`). Letters are stacked top to bottom, mirrored on both modules.
+
+```
+  ████████████     │     ████████████
+  ████████████     │     ████████████
+  ████             │     ████
+  ████             │     ████
+  ████             │     ████
+  ████             │     ████
+  ████             │     ████
+  ████             │     ████
+  ████████████     │     ████████████
+  ████████████     │     ████████████
+                   │
+                   │
+  ████████████     │     ████████████
+  ████████████     │     ████████████
+  ████    ████     │     ████    ████
+  ████    ████     │     ████    ████
+  ████████████     │     ████████████
+  ████████████     │     ████████████
+  ████             │     ████
+  ████             │     ████
+  ████             │     ████
+  ████             │     ████
+                   │
+                   │
+  ████    ████     │     ████    ████
+  ████    ████     │     ████    ████
+  ████    ████     │     ████    ████
+  ████    ████     │     ████    ████
+  ████    ████     │     ████    ████
+  ████    ████     │     ████    ████
+  ████    ████     │     ████    ████
+  ████    ████     │     ████    ████
+  ████████████     │     ████████████
+  ████████████     │     ████████████
+```
+
+</details>
+
+<details>
+<summary>`digital`, 13:47:30</summary>
+
+Hours on the left module (1 over 3), minutes on the right (4 over 7). The bottom row is the seconds bar: half full at :30.
+
+```
+      ██████       │ ██████      ██████
+      ██████       │ ██████      ██████
+      ██████       │ ██████      ██████
+████████████       │ ██████      ██████
+████████████       │ ██████      ██████
+████████████       │ ██████      ██████
+      ██████       │ ██████████████████
+      ██████       │ ██████████████████
+      ██████       │ ██████████████████
+      ██████       │             ██████
+      ██████       │             ██████
+      ██████       │             ██████
+██████████████████ │             ██████
+██████████████████ │             ██████
+██████████████████ │             ██████
+                   │
+                   │
+██████████████████ │ ██████████████████
+██████████████████ │ ██████████████████
+██████████████████ │ ██████████████████
+            ██████ │             ██████
+            ██████ │             ██████
+            ██████ │             ██████
+██████████████████ │       ██████
+██████████████████ │       ██████
+██████████████████ │       ██████
+            ██████ │       ██████
+            ██████ │       ██████
+            ██████ │       ██████
+██████████████████ │       ██████
+██████████████████ │       ██████
+██████████████████ │       ██████
+                   │
+██████████████████ │
+```
+
+</details>
+
+<details>
+<summary>`binary`, 13:47:30</summary>
+
+Squares are worth 8, 4, 2, 1 from top to bottom; add up the lit ones in each column. Left: hour tens **1**, hour ones **3** (2+1). Right: minute tens **4**, minute ones **7** (4+2+1). Unlit squares show as dim outlines. Hour tens only has the 2 and 1 squares, minute tens only 4, 2, 1.
+
+```
+          ░░░░░░░░ │           ░░░░░░░░
+          ░░    ░░ │           ░░    ░░
+          ░░    ░░ │           ░░    ░░
+          ░░    ░░ │           ░░    ░░
+          ░░    ░░ │           ░░    ░░
+          ░░░░░░░░ │           ░░░░░░░░
+                   │
+                   │
+          ░░░░░░░░ │ ████████  ████████
+          ░░    ░░ │ ████████  ████████
+          ░░    ░░ │ ████████  ████████
+          ░░    ░░ │ ████████  ████████
+          ░░    ░░ │ ████████  ████████
+          ░░░░░░░░ │ ████████  ████████
+                   │
+                   │
+░░░░░░░░  ████████ │ ░░░░░░░░  ████████
+░░    ░░  ████████ │ ░░    ░░  ████████
+░░    ░░  ████████ │ ░░    ░░  ████████
+░░    ░░  ████████ │ ░░    ░░  ████████
+░░    ░░  ████████ │ ░░    ░░  ████████
+░░░░░░░░  ████████ │ ░░░░░░░░  ████████
+                   │
+                   │
+████████  ████████ │ ░░░░░░░░  ████████
+████████  ████████ │ ░░    ░░  ████████
+████████  ████████ │ ░░    ░░  ████████
+████████  ████████ │ ░░    ░░  ████████
+████████  ████████ │ ░░    ░░  ████████
+████████  ████████ │ ░░░░░░░░  ████████
+                   │
+                   │
+                   │
+██████████████████ │
+```
+
+</details>
+
+<details>
+<summary>`cpu`, 16 threads, 37 % total, busiest thread 92 %</summary>
+
+One bar per thread, 8 per module, with a peak dot that lingers above each bar. Header: total % | busiest thread %.
+
+```
+  ██████  ██████   │   ██████  ██████
+      ██      ██   │   ██  ██      ██
+  ██████    ██     │   ██████  ██████
+      ██    ██     │       ██  ██
+  ██████    ██     │   ██████  ██████
+                   │
+                   │
+                   │
+██                 │
+██                 │
+██                 │
+██                 │       ██
+██                 │       ██
+██                 │       ██
+██                 │       ██
+██      ██         │       ██
+██      ██         │       ██
+██      ██         │       ██
+██      ██         │   ██  ██
+██      ██         │   ██  ██
+██      ██         │   ██  ██      ██
+██      ██         │   ██  ██      ██
+██  ██  ██         │   ██  ██      ██
+██  ██  ██         │   ██  ██      ██
+██  ██  ██         │   ██  ██  ██  ██
+██  ██  ██    ██   │   ██  ██  ██  ██
+██  ██  ██    ▓▓   │   ██  ██  ██  ██
+██  ██  ████  ▓▓   │   ██  ██  ██  ████
+██  ██  ██▓▓  ▓▓   │   ██  ██████  ██▓▓
+██████  ██▓▓  ▓▓   │   ██  ██▓▓██  ██▓▓
+██▓▓██  ██▓▓  ▓▓   │   ██████▓▓██  ██▓▓
+██▓▓██████▓▓  ▓▓   │   ██▓▓██▓▓██████▓▓
+██▓▓██▓▓██▓▓██▓▓   │   ██▓▓██▓▓██▓▓██▓▓
+██▓▓██▓▓██▓▓██▓▓   │   ██▓▓██▓▓██▓▓██▓▓
+```
+
+</details>
+
+<details>
+<summary>`ram`, RAM 62 %, swap 18 %</summary>
+
+Liquid tanks with a moving surface and rising bubbles. RAM on the left, swap on the right (empty tank if there is no swap).
+
+```
+  ██████  ██████   │     ██    ██████
+  ██          ██   │   ████    ██  ██
+  ██████  ██████   │     ██    ██████
+  ██  ██  ██       │     ██    ██  ██
+  ██████  ██████   │   ██████  ██████
+                   │
+░░              ░░ │ ░░              ░░
+░░              ░░ │ ░░              ░░
+░░              ░░ │ ░░              ░░
+░░              ░░ │ ░░              ░░
+░░              ░░ │ ░░              ░░
+░░              ░░ │ ░░              ░░
+░░              ░░ │ ░░              ░░
+░░              ░░ │ ░░              ░░
+░░              ░░ │ ░░              ░░
+░░              ░░ │ ░░              ░░
+░░  ░░▓▓▓▓      ░░ │ ░░              ░░
+░░████▓▓▓▓██▓▓▓▓░░ │ ░░              ░░
+░░▓▓▓▓▓▓▓▓▓▓██▓▓░░ │ ░░              ░░
+░░▓▓██▓▓▓▓▓▓▓▓▓▓░░ │ ░░              ░░
+░░▓▓▓▓▓▓▓▓▓▓▓▓██░░ │ ░░              ░░
+░░▓▓▓▓▓▓▓▓▓▓▓▓▓▓░░ │ ░░              ░░
+░░▓▓▓▓▓▓▓▓▓▓▓▓▓▓░░ │ ░░              ░░
+░░▓▓▓▓▓▓▓▓▓▓▓▓▓▓░░ │ ░░              ░░
+░░▓▓▓▓▓▓▓▓▓▓▓▓▓▓░░ │ ░░              ░░
+░░▓▓▓▓▓▓▓▓▓▓▓▓▓▓░░ │ ░░              ░░
+░░██▓▓▓▓▓▓▓▓▓▓▓▓░░ │ ░░              ░░
+░░▓▓▓▓▓▓▓▓▓▓██▓▓░░ │ ░░░░            ░░
+░░▓▓▓▓▓▓▓▓▓▓██▓▓░░ │ ░░████▓▓    ▓▓██░░
+░░▓▓██▓▓▓▓▓▓▓▓▓▓░░ │ ░░▓▓▓▓▓▓████▓▓▓▓░░
+░░▓▓▓▓▓▓▓▓▓▓▓▓██░░ │ ░░▓▓▓▓▓▓▓▓▓▓▓▓▓▓░░
+░░▓▓▓▓▓▓▓▓▓▓▓▓▓▓░░ │ ░░▓▓▓▓▓▓▓▓▓▓▓▓▓▓░░
+░░▓▓▓▓▓▓▓▓▓▓▓▓▓▓░░ │ ░░▓▓▓▓▓▓▓▓▓▓▓▓▓▓░░
+░░░░░░░░░░░░░░░░░░ │ ░░░░░░░░░░░░░░░░░░
+```
+
+</details>
+
+<details>
+<summary>`temp`, CPU 68 °C, NVMe 41 °C, GPU 52 °C, ambient 33 °C</summary>
+
+Thermometers from 30 to 100 °C, letters underneath: C N | G A. They pulse at 80 °C and above. Header: CPU °C | GPU °C.
+
+```
+  ██████  ██████   │   ██████  ██████
+  ██      ██  ██   │   ██          ██
+  ██████  ██████   │   ██████  ██████
+  ██  ██  ██  ██   │       ██  ██
+  ██████  ██████   │   ██████  ██████
+                   │
+    ░░      ░░     │     ░░      ░░
+    ░░      ░░     │     ░░      ░░
+    ░░      ░░     │     ░░      ░░
+    ░░      ░░     │     ░░      ░░
+    ░░      ░░     │     ░░      ░░
+    ░░      ░░     │     ░░      ░░
+    ░░      ░░     │     ░░      ░░
+    ░░      ░░     │     ░░      ░░
+    ░░      ░░     │     ░░      ░░
+    ░░      ░░     │     ░░      ░░
+  ██████    ░░     │     ░░      ░░
+  ██████    ░░     │     ░░      ░░
+  ██████    ░░     │     ░░      ░░
+  ██████    ░░     │     ░░      ░░
+  ██████    ░░     │     ░░      ░░
+  ██████    ░░     │   ▓▓▓▓▓▓    ░░
+  ██████    ░░     │   ██████    ░░
+  ██████    ░░     │   ██████    ░░
+  ██████  ░░░░░░   │   ██████    ░░
+  ██████  ██████   │   ██████    ░░
+  ██████  ██████   │   ██████    ░░
+  ██████  ██████   │   ██████  ██████
+                   │
+  ██████  ████     │   ██████    ██
+  ██      ██  ██   │   ██      ██  ██
+  ██      ██  ██   │   ██  ██  ██████
+  ██      ██  ██   │   ██  ██  ██  ██
+  ██████  ██  ██   │   ██████  ██  ██
+```
+
+</details>
+
+<details>
+<summary>`gpu`, iGPU 35 %, dGPU 72 %</summary>
+
+Scrolling load history, newest at the bottom; the wider the row, the busier the GPU. I = integrated (left), D = discrete (right). While the dGPU is suspended the right side shows OFF.
+
+```
+  ██████  ██████   │   ██████  ██████
+      ██  ██       │       ██      ██
+  ██████  ██████   │     ██    ██████
+      ██      ██   │     ██    ██
+  ██████  ██████   │     ██    ██████
+                   │
+      ▓▓▓▓▓▓       │ ░░▓▓▓▓▓▓▓▓▓▓▓▓▓▓░░
+    ░░▓▓▓▓▓▓░░     │ ░░▓▓▓▓▓▓▓▓▓▓▓▓▓▓░░
+    ░░▓▓▓▓▓▓░░     │ ░░▓▓▓▓▓▓▓▓▓▓▓▓▓▓░░
+    ▓▓▓▓▓▓▓▓▓▓     │ ░░▓▓▓▓▓▓▓▓▓▓▓▓▓▓░░
+    ▓▓▓▓▓▓▓▓▓▓     │ ░░▓▓▓▓▓▓▓▓▓▓▓▓▓▓░░
+    ▓▓▓▓▓▓▓▓▓▓     │ ░░▓▓▓▓▓▓▓▓▓▓▓▓▓▓░░
+    ▓▓▓▓▓▓▓▓▓▓     │   ▓▓▓▓▓▓▓▓▓▓▓▓▓▓
+    ▓▓▓▓▓▓▓▓▓▓     │   ▓▓▓▓▓▓▓▓▓▓▓▓▓▓
+    ░░▓▓▓▓▓▓░░     │   ▓▓▓▓▓▓▓▓▓▓▓▓▓▓
+      ▓▓▓▓▓▓       │   ░░▓▓▓▓▓▓▓▓▓▓░░
+      ▓▓██▓▓       │   ░░██████████░░
+      ░░██░░       │     ██████████
+      ░░██░░       │     ██████████
+        ██         │     ▓▓██████▓▓
+        ██         │     ▓▓██████▓▓
+        ██         │     ▓▓██████▓▓
+        ██         │     ▓▓██████▓▓
+      ░░██░░       │     ██████████
+      ██████       │     ██████████
+      ██████       │     ██████████
+    ▓▓██████▓▓     │   ░░██████████░░
+    ██████████     │   ▓▓██████████▓▓
+                   │
+      ██████       │       ████
+        ██         │       ██  ██
+        ██         │       ██  ██
+        ██         │       ██  ██
+      ██████       │       ████
+```
+
+</details>
+
+<details>
+<summary>`fan`, 2600 and 3100 RPM</summary>
+
+Rotors spin at a speed that follows the real fan RPM, with airflow streaks below. Header: RPM / 100 for each fan.
+
+```
+  ██████  ██████   │   ██████    ██
+      ██  ██       │       ██  ████
+  ██████  ██████   │   ██████    ██
+  ██      ██  ██   │       ██    ██
+  ██████  ██████   │   ██████  ██████
+                   │
+                   │
+                   │
+      ░░░░░░       │       ░░░░░░
+  ░░░░      ░░░░   │   ░░░░░░▓▓░░░░░░
+░░░░          ░░░░ │ ░░    ░░██░░    ░░
+░░▓▓░░      ▓▓▓▓░░ │ ░░      ██      ░░
+░░▓▓██░░██▓▓██▓▓░░ │         ██
+      ██████       │       ██████
+        ██         │ ░░▓▓██▓▓██▓▓██▓▓░░
+░░      ██      ░░ │ ░░▓▓░░      ▓▓▓▓░░
+░░    ░░██░░    ░░ │ ░░░░          ░░░░
+  ░░░░░░▓▓▓▓░░░░   │   ░░░░      ░░░░
+      ░░░░░░       │       ░░░░░░
+  ░░      ░░       │   ░░  ▓▓
+  ▓▓      ░░       │   ░░  ▓▓      ░░
+  ░░░░    ▓▓       │   ▓▓          ░░
+  ▓▓░░░░           │   ░░          ▓▓
+    ▓▓░░  ░░       │   ▓▓
+      ▓▓  ░░░░     │   ▓▓      ░░
+          ▓▓░░░░   │       ░░  ░░
+      ░░    ▓▓░░   │       ░░░░▓▓
+      ░░      ▓▓   │       ▓▓░░    ░░
+      ▓▓      ░░   │   ░░    ▓▓    ░░
+      ░░    ░░▓▓   │   ░░          ▓▓
+      ▓▓    ░░     │   ▓▓
+      ░░░░  ▓▓     │   ▓▓  ░░
+    ░░▓▓░░         │       ░░  ░░
+    ░░  ▓▓         │       ▓▓  ░░
+```
+
+</details>
+
+<details>
+<summary>`net`, 4.2 MB/s down, 85 kB/s up</summary>
+
+Download falls down the left module, upload rises up the right; more traffic means more and faster drops. Header: arrow + unit (B, K, M, G per second).
+
+```
+    ██    ██  ██   │     ██    ██  ██
+    ██    ██████   │   ██████  ██  ██
+    ██    ██████   │     ██    ████
+  ██████  ██  ██   │     ██    ██  ██
+    ██    ██  ██   │     ██    ██  ██
+                   │
+      ██    ░░     │
+░░          ██     │ ██
+░░                 │ ██      ██
+██            ░░   │ ██      ░░
+              ░░   │ ░░      ░░
+      ░░      ██   │ ░░
+      ░░           │
+  ░░  ██           │
+░░░░               │         ██    ████
+░░██               │         ░░    ░░░░
+██          ░░     │         ░░    ░░░░
+            ░░     │               ██
+          ░░██     │               ░░
+          ░░       │   ██          ░░
+      ░░  ██       │   ░░        ██
+      ░░           │ ██░░        ░░
+      ██           │ ░░          ░░
+      ░░           │ ░░    ████
+      ░░           │       ░░░░    ██
+      ██           │       ░░░░    ░░
+      ██           │               ░░██
+      ░░           │                 ░░
+      ██           │     ██          ░░
+    ░░             │ ██  ░░
+    ░░  ░░         │ ░░  ░░
+    ██  ░░         │ ░░  ██
+    ░░  ██         │   ██░░
+    ░░             │ ██░░░░
+```
+
+</details>
+
+<details>
+<summary>`bat`, 73 %, charging</summary>
+
+Battery icon on the left (a bright band travels up while charging, the fill blinks when low), the percentage on the right.
+
+```
+      ▓▓▓▓▓▓       │ ██████████████████
+      ▓▓▓▓▓▓       │ ██████████████████
+▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓ │ ██████████████████
+▓▓              ▓▓ │             ██████
+▓▓              ▓▓ │             ██████
+▓▓              ▓▓ │             ██████
+▓▓              ▓▓ │       ██████
+▓▓              ▓▓ │       ██████
+▓▓              ▓▓ │       ██████
+▓▓              ▓▓ │       ██████
+▓▓              ▓▓ │       ██████
+▓▓  ░░░░░░░░░░  ▓▓ │       ██████
+▓▓  ██████████  ▓▓ │       ██████
+▓▓  ██████████  ▓▓ │       ██████
+▓▓  ██████████  ▓▓ │       ██████
+▓▓  ██████████  ▓▓ │
+▓▓  ██████████  ▓▓ │
+▓▓  ██████████  ▓▓ │ ██████████████████
+▓▓  ██████████  ▓▓ │ ██████████████████
+▓▓  ██████████  ▓▓ │ ██████████████████
+▓▓  ██████████  ▓▓ │             ██████
+▓▓  ██████████  ▓▓ │             ██████
+▓▓  ██████████  ▓▓ │             ██████
+▓▓  ██████████  ▓▓ │ ██████████████████
+▓▓  ██████████  ▓▓ │ ██████████████████
+▓▓  ██████████  ▓▓ │ ██████████████████
+▓▓  ██████████  ▓▓ │             ██████
+▓▓  ██████████  ▓▓ │             ██████
+▓▓  ██████████  ▓▓ │             ██████
+▓▓  ██████████  ▓▓ │ ██████████████████
+▓▓  ██████████  ▓▓ │ ██████████████████
+▓▓  ██████████  ▓▓ │ ██████████████████
+▓▓              ▓▓ │
+▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓ │
+```
+
+</details>
+
+`--screens cpu` keeps a single screen. `--alert-temp N` jumps to `temp` while the CPU is at
+or above N C, and `--alert-battery N` jumps to `bat` when discharging at or below N %. When the alert
+clears, the screen it interrupted comes back. An alert holds through up to 3 s of
+unavailable readings.
+The dGPU is only read while `gpu` or `temp` is shown, and only if it is already awake,
+so it can still runtime-suspend. (While dash is on those screens, polling may keep an
+awake dGPU from suspending.)
+`G` is the dGPU when there is one, otherwise the iGPU.
+
+dash is laid out for two modules (left half / right half of each screen). With a
+single module only the left half of each screen is shown.
 
 Shared options (after the effect name): `--fps`, `--brightness 0-255`,
 `--swap` (flip left/right), `--port /dev/ttyACMx` (repeat for left then right).
@@ -24,16 +506,19 @@ the package from this folder. `matrix-rain` and `christmas-matrix` in
 ## Layout
 
 - `fw16led/panels.py`: device discovery, serial protocol, gamma, multi-panel `Display`
-- `fw16led/effects/`: one module per effect, registered in `effects/__init__.py`
+- `fw16led/effects/`: one module per effect, registered in `effects/__init__.py`.
+  `dash/` is a package: `sensors.py` (/proc and /sys readings), `screens.py`,
+  `draw.py` (canvas helpers) and the scheduler in `__init__.py`
+- `fw16led/font.py`: the 3x5 pixel font shared by the effects
 - `fw16led/__main__.py`: CLI and frame loop
 - `archive/`: the original standalone scripts
 
 ## Adding an effect
 
-Create `fw16led/effects/<name>.py` with a class that has `name`, `help`,
-`defaults` (e.g. `{"fps": 30, "brightness": 255}`), a classmethod
-`add_args(parser)`, `__init__(width, height, args)`, `update(dt)` and
-`render(t)`. `render` returns `canvas[x][y]` floats in 0..1, before gamma.
+Create `fw16led/effects/<name>.py` (or a package `fw16led/effects/<name>/`, as
+`dash` is) with a class that has `name`, `help`, `defaults` (e.g.
+`{"fps": 30, "brightness": 255}`), a classmethod `add_args(parser)`,
+`__init__(width, height, args)`, `update(dt)` and `render(t)`. `render` returns `canvas[x][y]` floats in 0..1, before gamma.
 Then add it to `EFFECTS` in `effects/__init__.py`.
 
 ## Protocol notes
