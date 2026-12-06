@@ -26,6 +26,8 @@ First release.
 - `fw16led --version`.
 - Release builds: a standalone Linux x86_64 binary, a wheel and an sdist,
   with `SHA256SUMS` and build provenance attestations.
+- Nightly builds: every push to `main` updates the rolling `nightly`
+  pre-release.
 - Released under the MIT License.
 
 [Unreleased]: https://github.com/kejhy93/fw16-led/compare/v0.1.0...HEAD

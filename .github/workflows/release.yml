@@ -5,6 +5,11 @@
 # and review + publish the draft on GitHub. Tags with a "-" suffix
 # (v1.2.3-rc.1, v1.2.3-beta.1) are marked as pre-releases.
 #
+# Every push to main also refreshes the rolling "nightly" pre-release: the
+# nightly tag is moved to the new commit and its assets are replaced, so
+#   https://github.com/OWNER/REPO/releases/download/nightly/fw16led-nightly-linux-x86_64.tar.gz
+# always points at the newest build.
+#
 # "Run workflow" (workflow_dispatch) builds the same assets as a workflow
 # artifact for testing; it never creates a release.
 name: Release
@@ -12,14 +17,17 @@ name: Release
 on:
   push:
     tags: ['v*']
+    branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# A newer commit on main supersedes an older nightly build; tag builds are
+# never cancelled.
 concurrency:
   group: release-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.ref == 'refs/heads/main' }}
 
 jobs:
   build:
@@ -41,6 +49,8 @@ jobs:
       - name: Determine version
         id: version
         env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
           REF_TYPE: ${{ github.ref_type }}
           REF_NAME: ${{ github.ref_name }}
         run: |
@@ -51,6 +61,9 @@ jobs:
               exit 1
             fi
             version=$REF_NAME
+          elif [ "$EVENT" = push ] && [ "$REF" = refs/heads/main ]; then
+            # Fixed asset name so the nightly download URL never changes.
+            version=nightly
           else
             version="v$code_version-dev.$(git rev-parse --short HEAD)"
           fi
@@ -95,7 +108,7 @@ jobs:
 
       # Verify a download with: gh attestation verify <file> -R OWNER/REPO
       - name: Attest build provenance
-        if: github.ref_type == 'tag'
+        if: github.ref_type == 'tag' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
         uses: actions/attest-build-provenance@v4
         with:
           subject-checksums: dist/SHA256SUMS
@@ -144,6 +157,68 @@ jobs:
 
           prerelease=()
           case "$TAG" in *-*) prerelease=(--prerelease) ;; esac
+          # Compare against the previous versioned release, never "nightly".
+          start=()
+          prev=$(gh release list --exclude-drafts --limit 100 --json tagName \
+            -q '[.[].tagName | select(startswith("v"))][0] // empty')
+          if [ -n "$prev" ] && [ "$prev" != "$TAG" ]; then
+            start=(--notes-start-tag "$prev")
+          fi
           gh release create "$TAG" dist/* \
-            --draft --verify-tag "${prerelease[@]}" \
+            --draft --verify-tag "${prerelease[@]}" "${start[@]}" \
             --title "fw16led $TAG" --notes-file notes.md --generate-notes
+
+  # Rolling pre-release for every commit on main. Edited in place (not deleted
+  # and recreated) so watchers are not notified on every commit. Pre-releases
+  # are never marked "Latest", so releases/latest keeps pointing at vX.Y.Z.
+  nightly:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist
+
+      # Nightly ships only the standalone binary: the wheel and sdist carry the
+      # last released version number and would be misleading here.
+      - name: Select nightly assets
+        run: |
+          find dist -type f ! -name 'fw16led-nightly-*' -delete
+          cd dist
+          sha256sum -- * > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Update nightly release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          SERVER: ${{ github.server_url }}
+        run: |
+          short=${SHA:0:7}
+          cat > notes.md <<EOF
+          Automatic build of [\`$short\`]($SERVER/$GH_REPO/commit/$SHA) on \`main\`, $(date -u '+%Y-%m-%d %H:%M UTC').
+
+          **Unstable:** built from every commit to main and replaced by the next one.
+          For a stable version use the latest \`vX.Y.Z\` release.
+          EOF
+
+          if gh release view nightly > /dev/null 2>&1; then
+            # Move the tag to this commit, then replace the assets and notes.
+            gh api -X PATCH "repos/$GH_REPO/git/refs/tags/nightly" \
+              -f sha="$SHA" -F force=true > /dev/null
+            gh release upload nightly dist/* --clobber
+            gh release view nightly --json assets -q '.assets[].name' |
+              while read -r asset; do
+                [ -e "dist/$asset" ] || gh release delete-asset nightly "$asset" --yes
+              done
+            gh release edit nightly --prerelease --title "fw16led nightly ($short)" \
+              --notes-file notes.md
+          else
+            gh release create nightly dist/* --target "$SHA" --prerelease \
+              --title "fw16led nightly ($short)" --notes-file notes.md
+          fi

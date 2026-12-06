@@ -516,6 +516,13 @@ or, with the GitHub CLI:
 gh release download -R kejhy93/fw16-led -p '*-linux-x86_64.tar.gz' -O - | tar -xz --strip-components=1 --wildcards -C ~/.local/bin '*/fw16led'
 ```
 
+**Nightly build**: the `nightly` pre-release is rebuilt from every commit to
+`main`. It has the newest changes but may be broken:
+
+```sh
+curl -fsSL https://github.com/kejhy93/fw16-led/releases/download/nightly/fw16led-nightly-linux-x86_64.tar.gz | tar -xz --strip-components=1 -C ~/.local/bin fw16led-nightly-linux-x86_64/fw16led
+```
+
 **With pipx (any Python >= 3.9)**:
 
 ```sh
@@ -548,6 +555,11 @@ gh attestation verify fw16led-v0.1.0-linux-x86_64.tar.gz -R kejhy93/fw16-led
 3. The Release workflow builds the assets and creates a draft release; review
    it on GitHub and publish. Tags like `vx.y.z-rc.1` become pre-releases.
    Never move or reuse a tag; fix a bad release with a new patch version.
+
+Every push to `main` also updates the `nightly` pre-release: the workflow
+moves the `nightly` tag to the new commit and replaces its binary. That tag is
+the only one that ever moves. Nightly is never marked "Latest", so the install
+commands above keep getting the newest `vX.Y.Z` release.
 
 ## Layout
 
