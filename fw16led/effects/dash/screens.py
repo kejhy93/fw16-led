@@ -276,7 +276,7 @@ class Fan(Screen):
     def update(self, dt):
         fans = self.sensors.fans
         for i in range(2):
-            target = fans[i] if i < len(fans) else 0
+            target = fans[i] if i < len(fans) and fans[i] is not None else 0
             self.rpm[i] = approach(self.rpm[i], target, dt, 2)
             # rpm/1500 rev/s stays under the 3-blade aliasing limit at 30 fps
             self.phase[i] = (self.phase[i] + self.rpm[i] / 1500 * 2 * math.pi * dt) % (2 * math.pi)
@@ -292,7 +292,7 @@ class Fan(Screen):
         fans, cy = self.sensors.fans, self.CENTER_Y
         for i in range(2):
             x0 = i * PANEL_W
-            present = i < len(fans)
+            present = i < len(fans) and fans[i] is not None
             header(c, i, two_digits(fans[i] / 100) if present else "--")
             if not present:
                 continue

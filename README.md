@@ -32,8 +32,9 @@ Rotates through clock and hardware screens (default brightness 120, 15 s per scr
 | `bat`     | battery icon (pulses when charging, blinks when low) + %     |                     |
 
 ¹ More than 16 threads are averaged in neighbouring groups, down to at most 16 bars.
-² The dGPU history only fills while the `gpu` screen is shown (see below), so it starts
-empty on each visit.
+² A rolling history of the last 11 s of samples. The dGPU only has readings while
+`gpu` or `temp` is shown (see below); the rest of its history is empty. GPU load and
+temperature come from the amdgpu driver (`gpu_busy_percent`); other GPUs show `--`.
 
 `--screens cpu` keeps a single screen. `--alert-temp N` jumps to `temp` while the CPU is at
 or above N C, and `--alert-battery N` jumps to `bat` when discharging at or below N %. When the alert

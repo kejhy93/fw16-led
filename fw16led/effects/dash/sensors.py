@@ -2,6 +2,7 @@
 import glob
 import os
 import re
+import time
 from typing import NamedTuple, Optional
 
 from .draw import clamp01
@@ -63,13 +64,20 @@ class Sensors:
         self.sample(dgpu=False)
 
     # -- questions the dashboard asks
+    # Each returns True/False, or None when the alert is on but the reading is
+    # unavailable, so the caller can hold an active alert through a failed read.
     def cpu_hot(self, limit):
+        if not limit:
+            return False
         t = self.temps.get(CPU)
-        return bool(limit) and t is not None and t >= limit
+        return None if t is None else t >= limit
 
     def battery_low(self, limit):
-        return bool(limit) and self.bat is not None and not self.bat.plugged \
-            and self.bat.capacity <= limit
+        if not limit:
+            return False
+        if self.bat is None:
+            return None
+        return not self.bat.plugged and self.bat.capacity <= limit
 
     @property
     def has_igpu(self):
@@ -81,15 +89,27 @@ class Sensors:
 
     # -- discovery
     def _discover(self):
-        gpus = []
+        gpus, boot_vga = [], {}
         for card in glob.glob("/sys/class/drm/card*"):
             busy = card + "/device/gpu_busy_percent"
             if re.fullmatch(r"card\d+", os.path.basename(card)) and os.path.exists(busy):
                 dev = os.path.realpath(card + "/device")
                 gpus.append(GpuDevice(len(PCI_RE.findall(dev)), dev, busy))
+                boot_vga[dev] = _read(card + "/device/boot_vga")
         gpus.sort()
-        self.igpu = gpus[0] if gpus else None
-        self.dgpu = gpus[-1] if len(gpus) > 1 else None
+        self.igpu = self.dgpu = None
+        # On laptops the integrated GPU drives the boot display (boot_vga=1) and
+        # the discrete one does not. Without boot_vga, the dGPU sits behind more
+        # PCI bridges.
+        integrated = [g for g in gpus if boot_vga[g.device] == "1"]
+        if len(gpus) == 1:
+            if boot_vga[gpus[0].device] == "0":
+                self.dgpu = gpus[0]          # sole GPU, but a discrete one
+            else:
+                self.igpu = gpus[0]
+        elif gpus:
+            self.igpu = integrated[0] if integrated else gpus[0]
+            self.dgpu = next(g for g in reversed(gpus) if g != self.igpu)
 
         cpu, ec_cpu, nvme, ambient, igpu_temps, dgpu_temps = [], [], [], [], [], []
         ec_fans, other_fans = [], []
@@ -133,7 +153,7 @@ class Sensors:
                 self.mains.append(ps)
 
     # -- sampling
-    def sample(self, dgpu, dt=SAMPLE_EVERY):
+    def sample(self, dgpu):
         """Refresh every reading. `dgpu`: allowed to read the dGPU (if it is awake)."""
         self._sample_cpu()
         self._sample_memory()
@@ -150,8 +170,8 @@ class Sensors:
         self.gpu[IGPU] = _read_int(self.igpu.busy_path) if self.igpu else None
         self.gpu[DGPU] = _read_int(self.dgpu.busy_path) if read_d else None
 
-        self.fans = [v for v in (_read_int(p) for p in self.fan_paths) if v is not None]
-        self._sample_net(dt)
+        self.fans = [_read_int(p) for p in self.fan_paths]  # None = unreadable, keeps positions
+        self._sample_net()
         self._sample_battery()
 
     def _sample_cpu(self):
@@ -192,7 +212,7 @@ class Sensors:
             swap_total = mem.get("SwapTotal", 0)
             self.swap = (1 - mem.get("SwapFree", 0) / swap_total) if swap_total else None
 
-    def _sample_net(self, dt):
+    def _sample_net(self):
         rx = tx = 0
         try:
             with open("/proc/net/dev") as f:
@@ -203,33 +223,46 @@ class Sensors:
                         rx += int(d[0])
                         tx += int(d[8])
         except (OSError, ValueError, IndexError):
-            return  # keep the old baseline so the next good read isn't a fake burst
-        if self._net and dt > 0:
-            self.rx = max(0, rx - self._net[0]) / dt
-            self.tx = max(0, tx - self._net[1]) / dt
-        self._net = (rx, tx)
+            return  # keep the old baseline (and its time) so the next good read isn't a burst
+        now = time.monotonic()
+        if self._net and now > self._net[2]:
+            # measured against the baseline's own timestamp, so failed reads,
+            # slow frames or a stalled loop never inflate the rate
+            elapsed = now - self._net[2]
+            self.rx = max(0, rx - self._net[0]) / elapsed
+            self.tx = max(0, tx - self._net[1]) / elapsed
+        self._net = (rx, tx, now)
+
+    @staticmethod
+    def _pack_counters(b):
+        """(unit, now, full) for one pack, or None if it reports neither metric."""
+        for unit in ("energy", "charge"):
+            n, f = _read_int(f"{b}/{unit}_now"), _read_int(f"{b}/{unit}_full")
+            if n is not None and f:
+                return unit, n, f
+        return None
 
     def _sample_battery(self):
-        """Combine every pack: charge-weighted capacity, else a plain average."""
+        """Combine every pack: weighted by size when all packs report the same
+        metric (energy or charge), otherwise a plain average of their capacities."""
         if not self.bat_paths:
             return
-        caps, now, full, statuses = [], 0, 0, []
+        caps, counters, statuses = [], [], []
         for b in self.bat_paths:
             cap = _read_int(b + "/capacity")
             if cap is None:
                 continue
             caps.append(cap)
             statuses.append(_read(b + "/status") or "")
-            n = _read_int(b + "/energy_now")
-            f = _read_int(b + "/energy_full")
-            if n is None or not f:
-                n, f = _read_int(b + "/charge_now"), _read_int(b + "/charge_full")
-            if n is not None and f:
-                now, full = now + n, full + f
+            counters.append(self._pack_counters(b))
         if not caps:
             self.bat = None
             return
-        cap = round(100 * now / full) if full and len(caps) > 1 else round(sum(caps) / len(caps))
+        comparable = len(caps) > 1 and all(counters) and len({c[0] for c in counters}) == 1
+        if comparable:
+            cap = round(100 * sum(c[1] for c in counters) / sum(c[2] for c in counters))
+        else:
+            cap = round(sum(caps) / len(caps))
         plugged = any(s in ("Charging", "Full", "Not charging") for s in statuses) or \
             any(_read(m + "/online") == "1" for m in self.mains)
         self.bat = BatteryState(min(100, cap), "Charging" in statuses, plugged)

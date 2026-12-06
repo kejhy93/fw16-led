@@ -61,6 +61,7 @@ class Dash:
         if self.titles and self.target.title:  # open on its title card like every other screen
             self.cur, self.pending = Title(self, self.target.title), self.target
         self.progress = self.elapsed = 0.0
+        self.alerting = None   # screen of the active alert
         self.since_sample = 0.0
 
     # -- scheduling
@@ -83,18 +84,21 @@ class Dash:
         self.elapsed = 0.0
 
     def alert(self):
-        if self.sensors.cpu_hot(self.alert_temp):
-            return self.screens["temp"]
-        if self.sensors.battery_low(self.alert_battery):
-            return self.screens["bat"]
+        """Screen an alert wants, or None. An active alert holds through samples
+        where its reading is unavailable; only a valid reading clears it."""
+        for screen, state in ((self.screens["temp"], self.sensors.cpu_hot(self.alert_temp)),
+                              (self.screens["bat"], self.sensors.battery_low(self.alert_battery))):
+            if state or (state is None and self.alerting is screen):
+                self.alerting = screen
+                return screen
+        self.alerting = None
         return None
 
     def update(self, dt):
         self.since_sample += dt
         if self.since_sample >= SAMPLE_EVERY:
             on_panels = (self.cur, self.nxt)
-            self.sensors.sample(any(s is not None and s.wants_dgpu for s in on_panels),
-                                self.since_sample)
+            self.sensors.sample(any(s is not None and s.wants_dgpu for s in on_panels))
             self.since_sample = 0.0
             for sc in self.screens.values():
                 sc.sampled()
