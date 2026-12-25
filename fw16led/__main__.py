@@ -26,25 +26,34 @@ from .effects import EFFECTS
 from .panels import Display, find_panels
 
 
+def shared_options():
+    """Parent parser with the options common to the effects and `off`.
+
+    Build one per subparser: parents= shares the option objects, so
+    set_defaults() on one subparser would change the default for all of them.
+    """
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--brightness", type=int, help="global module brightness 0-255")
+    common.add_argument("--swap", action="store_true", help="swap left/right module order")
+    common.add_argument("--port", action="append",
+                        help="serial device, repeat for left then right (default: auto-detect)")
+    return common
+
+
 def build_parser():
     ap = argparse.ArgumentParser(prog="fw16led", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     sub = ap.add_subparsers(dest="effect", required=True, metavar="EFFECT")
 
-    common = argparse.ArgumentParser(add_help=False)
-    common.add_argument("--brightness", type=int, help="global module brightness 0-255")
-    common.add_argument("--swap", action="store_true", help="swap left/right module order")
-    common.add_argument("--port", action="append",
-                        help="serial device, repeat for left then right (default: auto-detect)")
-
     for cls in EFFECTS.values():
-        p = sub.add_parser(cls.name, help=cls.help, description=cls.help, parents=[common])
+        p = sub.add_parser(cls.name, help=cls.help, description=cls.help,
+                           parents=[shared_options()])
         p.add_argument("--fps", type=float, help="frames per second")
         cls.add_args(p)
         p.set_defaults(**cls.defaults)
 
-    sub.add_parser("off", help="blank the modules", parents=[common])
+    sub.add_parser("off", help="blank the modules", parents=[shared_options()])
     sub.add_parser("claude-statusline",
                    help="save the Claude limits from Claude Code's status line data on stdin")
     return ap

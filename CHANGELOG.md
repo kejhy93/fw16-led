@@ -23,6 +23,12 @@ write the `## [x.y.z] - YYYY-MM-DD` heading before tagging `vx.y.z`.
   Code (`claude -p "/usage"`) every 5 minutes, which contacts Anthropic; leave
   `claude` out of `--screens` to turn that off.
 
+### Fixed
+
+- `rain` and `christmas` now run at their declared default brightness of 255
+  instead of 120, so they are brighter than before. Pass `--brightness 120` for
+  the old level.
+
 ## [0.1.0] - 2026-12-25
 
 First release.
