@@ -66,6 +66,7 @@ class Watcher:
         try:
             data = settings.read(self.path)
             if data is None:        # deleted: everything stays as it is
+                self.bad = None     # a file created later is reported again
                 return False
             new = self._resolve(data)
         except settings.SettingsError as e:
