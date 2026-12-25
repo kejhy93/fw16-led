@@ -76,6 +76,8 @@ def main(argv=None):
 
     signal.signal(signal.SIGINT, stop)
     signal.signal(signal.SIGTERM, stop)
+    if signal.getsignal(signal.SIGHUP) != signal.SIG_IGN:   # terminal closed; nohup ignores it
+        signal.signal(signal.SIGHUP, stop)
 
     try:
         # inside the try: an effect rejecting its options must still blank the panels

@@ -27,11 +27,14 @@ USAGE_COMMAND = ("claude", "--safe-mode", "-p", "/usage", "--no-session-persiste
 # the two limits, in panel order: 5-hour and weekly (the status line's key names)
 FIVE_HOUR, WEEK = "five_hour", "seven_day"
 KEYS = (FIVE_HOUR, WEEK)
+SAME_RESET = 600.0      # reset times this close belong to the same period
 PERIOD = {FIVE_HOUR: 5 * 3600, WEEK: 7 * 86400}
 LINE_START = {FIVE_HOUR: "Current session:", WEEK: "Current week (all models):"}
 MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun",   # not strptime: that follows the locale
           "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
-RESET_RE = re.compile(r"\bresets\s+([A-Z][a-z]{2}) (\d{1,2}),? (\d{1,2})(?::(\d\d))?\s*([ap]m) \(UTC\)$")
+# "Dec 25, 3:10pm (UTC)"; the year, minutes and whole date may be present or not
+RESET_RE = re.compile(r"\bresets\s+(?:([A-Z][a-z]{2}) (\d{1,2}),? (?:(\d{4}),? )?)?"
+                      r"(\d{1,2})(?::(\d\d))?\s*([ap]m) \(UTC\)$")
 PERCENT_RE = re.compile(r"\s*(\d{1,3}(?:\.\d+)?)% used\b")
 
 
@@ -49,27 +52,52 @@ class LimitState(NamedTuple):
 NO_DATA = LimitState(None, None)
 
 
-def _plausible(key, used, resets_at, now, past=None):
-    """Sane percentage and reset time. `past`: how long ago the reset may be."""
+def _plausible(key, used, resets_at, now):
+    """Sane percentage and reset time. The reset may have passed."""
     for v in (used, resets_at):
         if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
             return False
-    if past is not None and resets_at < now - past:
-        return False
     margin = 3600 if key == FIVE_HOUR else 86400
-    return 0 <= used <= 100 and 0 < resets_at <= now + PERIOD[key] + margin
+    return 0 <= used <= 1000 and 0 < resets_at <= now + PERIOD[key] + margin
+
+
+def _newer(a, b):
+    """The more recent of two readings of one limit (either may be None).
+
+    Goes by the content where it can: an idle chat may hand over old data, so
+    when a reading arrived says little. Within a period usage only grows.
+    """
+    if a is None or b is None:
+        return a or b
+    if a.resets_at is not None and b.resets_at is not None:
+        if abs(a.resets_at - b.resets_at) > SAME_RESET:
+            return max(a, b, key=lambda r: r.resets_at)
+        if a.used != b.used:
+            return max(a, b, key=lambda r: r.used)
+    return max(a, b, key=lambda r: r.read_at)
 
 
 # -- /usage text
 
-def parse_reset(month, day, hour, minute, ampm, now):
-    """Unix time of a UTC "Dec 25, 3:10pm", in the year that puts it closest to `now`."""
-    if month not in MONTHS or not 1 <= hour <= 12:
+def parse_reset(month, day, year, hour, minute, ampm, now):
+    """Unix time of a UTC "Dec 25, 3:10pm". Without a year, the one closest to
+    `now`; without a date (`month` is None), the next such time."""
+    if not 1 <= hour <= 12 or minute > 59:
         return None
     hour = hour % 12 + (12 if ampm == "pm" else 0)
-    year = datetime.datetime.fromtimestamp(now, datetime.timezone.utc).year
+    today = datetime.datetime.fromtimestamp(now, datetime.timezone.utc)
+    if month is None:
+        reset = today.replace(hour=hour, minute=minute, second=0, microsecond=0).timestamp()
+        # the text is only precise to the minute, so the reset may just have passed
+        while reset < now - SAME_RESET:
+            reset += 86400
+        while reset - 86400 >= now - SAME_RESET:
+            reset -= 86400
+        return reset
+    if month not in MONTHS:
+        return None
     times = []
-    for y in (year - 1, year, year + 1):
+    for y in (year,) if year else (today.year - 1, today.year, today.year + 1):
         try:
             times.append(datetime.datetime(y, MONTHS.index(month) + 1, day, hour, minute,
                                            tzinfo=datetime.timezone.utc).timestamp())
@@ -79,10 +107,11 @@ def parse_reset(month, day, hour, minute, ampm, now):
 
 
 def parse_usage(output, now):
-    """(readings by key, keys that could not be read) from `/usage` output.
+    """(readings by key, keys whose text was not recognised) from `/usage` output.
 
     A limit is read only if its percentage and reset time both make sense. Only
-    an unused limit (0 %) may come without a reset time.
+    an unused limit (0 %) may come without a reset time. A reset well in the
+    past is an old answer: recognised, but not a reading.
     """
     readings, unreadable = {}, []
     lines = [line.strip() for line in output.splitlines()]
@@ -94,12 +123,13 @@ def parse_usage(output, now):
         rest = line[len(LINE_START[key]):]
         percent, reset = PERCENT_RE.match(rest), RESET_RE.search(rest)
         if percent and reset:
-            month, day, hour, minute, ampm = reset.groups()
+            month, day, year, hour, minute, ampm = reset.groups()
             used = float(percent[1])
-            resets_at = parse_reset(month, int(day), int(hour), int(minute or 0), ampm, now)
-            # allow a reset just passed: the text is only precise to the minute
-            if resets_at is not None and _plausible(key, used, resets_at, now, past=600):
-                readings[key] = Reading(used, resets_at, now)
+            resets_at = parse_reset(month, int(day or 0), int(year or 0), int(hour),
+                                    int(minute or 0), ampm, now)
+            if resets_at is not None and _plausible(key, used, resets_at, now):
+                if resets_at >= now - SAME_RESET:
+                    readings[key] = Reading(min(100.0, used), resets_at, now)
                 continue
         elif percent and float(percent[1]) == 0 and "resets" not in rest:
             readings[key] = Reading(0.0, None, now)
@@ -108,11 +138,14 @@ def parse_usage(output, now):
     return readings, unreadable
 
 
-def not_signed_in(output):
-    """A cost summary instead of limits, which `/usage` prints when not signed in."""
-    return (re.match(r"\s*(Estimated|Total) cost:", output) is not None
-            and "Total duration (API)" in output
-            and not any(start in output for start in LINE_START.values()))
+def no_limits(output):
+    """True for known texts without limits: the cost summary printed when not
+    signed in, and a failed download."""
+    if any(start in output for start in LINE_START.values()):
+        return False
+    return ("Failed to load usage data" in output
+            or (re.match(r"\s*(Estimated|Total) cost:", output) is not None
+                and "Total duration (API)" in output))
 
 
 # -- the file written by claude-statusline
@@ -172,12 +205,13 @@ def status_line(stdin_data, now):
     for key in KEYS:
         try:
             used, resets_at = limits[key]["used_percentage"], limits[key]["resets_at"]
-            if _plausible(key, used, resets_at, now):
-                new[key] = Reading(used, resets_at, now)
+            if _plausible(key, used, resets_at, now) and resets_at > now:
+                new[key] = Reading(min(100, used), resets_at, now)
         except (KeyError, TypeError, OverflowError):
             pass
     if new:
-        saved.update(new)   # a limit that is absent keeps its saved reading
+        for key, reading in new.items():    # an absent limit keeps its saved reading
+            saved[key] = _newer(saved.get(key), reading)
         try:
             write_saved(saved)
         except OSError:
@@ -291,23 +325,21 @@ class ClaudeUsage:
         """Run `/usage` once and take in the result (blocks)."""
         output = run_usage()
         now = time.time()
-        if output is None or not_signed_in(output):
-            readings, failed = {}, set(KEYS)
-            unrecognised = False
+        if output is None or no_limits(output):
+            readings, unrecognised = {}, []
         else:
-            readings, unreadable = parse_usage(output, now)
-            failed = set(unreadable)
-            unrecognised = bool(failed)
+            readings, unrecognised = parse_usage(output, now)
+        failed = set(KEYS) - readings.keys()
         with self.lock:
             self.last_good.update(readings)
             self.current, self.failed = set(readings), failed
         if unrecognised and not self.warned:
             self.warned = True
-            self._warn(failed, now)
+            self._warn(set(unrecognised), now)
 
-    def _warn(self, failed, now):
+    def _warn(self, unrecognised, now):
         saved = load_saved(now)
-        if failed & saved.keys():
+        if unrecognised & saved.keys():
             instead = "using the limits saved by `fw16led claude-statusline` where they are newer"
         else:
             instead = "the `fw16led claude-statusline` fallback is not in use (nothing saved)"
@@ -326,13 +358,11 @@ class ClaudeUsage:
         with self.lock:
             good, current, failed = self.last_good.get(key), key in self.current, key in self.failed
         saved = self.saved.get(key)
-        if current:
-            r = good
-        else:
-            r = max((x for x in (good, saved) if x is not None), key=lambda x: x.read_at, default=None)
+        r = good if current else _newer(good, saved)
         if r is None:
             return NO_DATA
-        if r.resets_at is None or r.resets_at <= now:
+        # an unused limit has no reset time: trust that reading for one period
+        if (r.read_at + PERIOD[key] if r.resets_at is None else r.resets_at) <= now:
             # a broken source must not look like zero usage
             return NO_DATA if failed and saved is None else LimitState(0.0, None)
         return LimitState(r.used, r.resets_at)

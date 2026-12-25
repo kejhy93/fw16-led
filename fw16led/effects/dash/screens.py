@@ -500,7 +500,7 @@ class Claude(Screen):
             if limit.used < 100:
                 header(c, panel, two_digits(min(99, int(limit.used + 1e-6))))  # 99.6 is not used up
             embers.render(c, col(panel, 0), t)
-            if limit.resets_at is not None:
+            if limit.used > 0 and limit.resets_at is not None:
                 for y, line in zip((self.h - 11, self.h - 5), countdown(limit.resets_at - now)):
                     text(c, line, col(panel, 1), y)
         return c

@@ -596,7 +596,8 @@ printf '%s' "$input" | ~/.claude/my-statusline.sh             # your current sta
 ```
 
 The saved limits are only updated while a normal Claude Code chat is open. dash uses them when
-`/usage` fails or cannot be read, if they are newer than its own last good reading. Until a limit's
+`/usage` fails or cannot be read, if they are newer than its own last good reading: a later reset,
+or more used before the same reset. Until a limit's
 reset time, the last reading is shown however old it is; after it, `0` (or `--` if `/usage` is
 failing and nothing is saved).
 
