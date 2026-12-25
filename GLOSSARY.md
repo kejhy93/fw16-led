@@ -53,3 +53,17 @@ _Avoid_: quota, session limit, rate limit
 **Reset**:
 The moment a limit's period ends and its usage returns to zero.
 _Avoid_: refresh, renewal, expiry
+
+## Settings
+
+**Setting**:
+A named value that changes how an effect or the panels behave, given on the command line or in the settings file.
+_Avoid_: preference, parameter
+
+**Settings file**:
+The JSON file holding a user's settings.
+_Avoid_: profile, configuration
+
+**Reload**:
+A running effect taking on a changed settings file.
+_Avoid_: refresh, restart

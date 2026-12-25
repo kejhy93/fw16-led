@@ -12,8 +12,12 @@ fw16led dash        [--screens digital,cpu,ram,temp,gpu,binary,fan,net,bat,claud
                     [--transition slide|fade|none] [--no-titles] [--12h]
                     [--alert-temp 0] [--alert-battery 10]
 fw16led off
+fw16led config init|path    # see "Settings"
 fw16led claude-statusline   # for Claude Code, see "Claude limits"
 ```
+
+All effects take `--fps 1-240`, `--brightness 0-255`, `--swap`, `--port` and `--config`. To avoid
+repeating options on each run, put them in the [settings file](#settings).
 
 ### dash
 
@@ -564,7 +568,8 @@ only the 5-hour limit is visible. It is last in the default rotation; use it els
 then every 5 minutes. This starts Claude Code, which contacts Anthropic; it sends no prompt to a
 model. `--safe-mode` keeps your plugins, hooks and MCP servers out of it, and fw16led never
 handles your login token. Leave `claude` out of `--screens` to turn this off, for example
-`--screens digital,cpu,ram,temp,gpu,binary,fan,net,bat`.
+`--screens digital,cpu,ram,temp,gpu,binary,fan,net,bat`, or out of `screens` in the
+[settings file](#settings). A running dash starts or stops the checks when the file changes.
 
 `--` usually means that Claude Code is not installed or not on the `PATH` of the process running
 dash, that it is not signed in with a subscription, or that the first check has not finished yet.
@@ -604,6 +609,93 @@ failing and nothing is saved).
 Shared options (after the effect name): `--fps`, `--brightness 0-255`,
 `--swap` (flip left/right), `--port /dev/ttyACMx` (repeat for left then right).
 Ctrl+C blanks the modules.
+
+## Settings
+
+Every setting can be kept in one JSON file instead of being given on each run. Copying that file
+is the backup. `fw16led config init` writes a starter file and `fw16led config path` prints where
+it is. The first of these that applies is used; files are never merged:
+
+1. `--config FILE` (after the effect name)
+2. `$XDG_CONFIG_HOME/fw16led/config.json`, if that variable is an absolute path
+3. `~/.config/fw16led/config.json`
+
+It is an error if the file named with `--config` does not exist; without the other two, the
+built-in defaults apply. There are no named profiles: keep, say, a day and a night file and pick
+one with `--config`. A systemd **user** service finds the same file as your shell. A **system**
+service runs as root by default and needs `--config` with the full path.
+
+```json
+{
+  "shared": {
+    "swap": true,
+    "brightness": 150
+  },
+  "effects": {
+    "rain": { "density": 1.5 },
+    "dash": {
+      "brightness": 100,
+      "screens": ["digital", "cpu", "ram", "bat"],
+      "duration": 20,
+      "titles": false,
+      "12h": true
+    }
+  }
+}
+```
+
+A setting given on the command line wins over the effect's section, which wins over `shared`,
+which wins over the built-in default. So a `brightness` in `shared` also applies to effects whose
+default differs. `--no-swap`, `--no-12h` and `--titles` turn a flag from the file back. `--port`
+replaces the ports of the file.
+
+The keys are the long option names without the dashes (`fw16led dash --help` lists an effect's).
+Every key and section is optional:
+
+| key | where | value | default |
+|---|---|---|---|
+| `fps` | `shared`, any effect | 1 to 240 | 30 |
+| `brightness` | `shared`, any effect | whole number, 0 to 255 | 255 (`rain`, `christmas`), 120 (`life`, `dash`) |
+| `swap` | `shared`, any effect | `true` / `false` | `false` |
+| `port` | `shared`, any effect | list of devices, left then right | auto-detect |
+| `density` | `rain` | 0 to 100 | 1 |
+| `speed` | `rain` | 0 to 100 | 1 |
+| `snow` | `christmas` | 0 to 100 | 1 |
+| `speed` | `life` | generations per second, 0.1 to 100 | 10 |
+| `density` | `life` | 0 to 1 | 0.3 |
+| `pattern` | `life` | `"random"`, `"glider"`, `"rpent"`, `"acorn"`, `"lwss"`, `"pulsar"` | `"random"` |
+| `linger` | `life` | seconds, 0 to 3600 | 2 |
+| `screens` | `dash` | list of [screen names](#dash), at least one | all of them |
+| `duration` | `dash` | seconds, 1 to 86400 | 15 |
+| `transition` | `dash` | `"slide"`, `"fade"`, `"none"` | `"slide"` |
+| `titles` | `dash` | `true` / `false` | `true` |
+| `12h` | `dash` | `true` / `false` | `false` |
+| `alert-temp` | `dash` | C, 0 to 150 (0 = off) | 0 |
+| `alert-battery` | `dash` | whole number, 0 to 100 % (0 = off) | 10 |
+
+The same ranges apply on the command line. The whole file is checked, including the sections of
+other effects: a mistake (invalid JSON, a comment, an unknown or repeated key, a wrong value)
+stops fw16led at startup with a message naming the file and the key. `fw16led off` uses `port`
+from the `shared` section of a valid file, and ignores a broken one and auto-detects.
+`claude-statusline` never reads the file.
+
+`port` belongs to one machine: device paths such as `/dev/ttyACM0` can change after a reboot and
+differ between machines, so leave it out unless auto-detection does not work.
+
+### Changing the file while an effect runs
+
+Every running effect notices within about a second that the file was changed or created, and
+takes on the new settings. There is nothing to turn on.
+
+- `dash` switches at the end of the current screen, or 20 seconds after noticing the change if
+  that comes first, and comes in with its usual transition. The rotation continues after the
+  current screen (or starts over if that screen was removed). During an alert the new settings
+  apply behind it, and the alert screen stays unless they end the alert.
+- `rain`, `christmas` and `life` fade out, restart and fade in. If only the brightness changed,
+  it moves to the new level without a restart, so a running Game of Life is kept.
+- `port` and `swap` take effect at the next start.
+- A file with a mistake is reported once and ignored; the effect keeps running. Deleting the
+  file keeps the current settings. Command line options keep overriding the file.
 
 ## Install
 
@@ -698,9 +790,12 @@ artifact (kept for 7 days), without creating a release.
 - `fw16led/effects/`: one module per effect, registered in `effects/__init__.py`.
   `dash/` is a package: `sensors.py` (/proc and /sys readings), `screens.py`,
   `draw.py` (canvas helpers) and the scheduler in `__init__.py`
+- `fw16led/settings.py`: the settings file (location, checks, precedence, `config init`)
+- `fw16led/options.py`: value checks shared by the command line and the settings file
+- `fw16led/run.py`: frame loop and reload
 - `fw16led/claude.py`: Claude limit readers (`/usage`, the status line file) and `claude-statusline`
 - `fw16led/font.py`: the 3x5 pixel font shared by the effects
-- `fw16led/__main__.py`: CLI and frame loop
+- `fw16led/__main__.py`: CLI and startup
 - `archive/`: the original standalone scripts
 - `packaging/` and `.github/workflows/release.yml`: release builds (PyInstaller binary, wheel, sdist)
 - `.github/release.yml`: categories for the generated release notes
@@ -714,6 +809,10 @@ Create `fw16led/effects/<name>.py` (or a package `fw16led/effects/<name>/`, as
 `{"fps": 30, "brightness": 255}`), a classmethod `add_args(parser)`,
 `__init__(width, height, args)`, `update(dt)` and `render(t)`. `render` returns `canvas[x][y]` floats in 0..1, before gamma.
 Then add it to `EFFECTS` in `effects/__init__.py`.
+
+Each option is also a setting. Give a number a `type=Number(...)` from `fw16led/options.py`,
+use `choices` or `argparse.BooleanOptionalAction` where they fit, and list the key under
+[Settings](#settings). See `effects/__init__.py` for how an effect takes part in a reload.
 
 ## Protocol notes
 

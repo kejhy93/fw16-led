@@ -5,6 +5,8 @@ trail. The board reseeds when it dies out or falls into a loop.
 """
 import random
 
+from ..options import Number
+
 # Pre-gamma brightness per cell state
 BORN = 1.0
 ALIVE = 0.79
@@ -27,11 +29,13 @@ class Life:
 
     @classmethod
     def add_args(cls, p):
-        p.add_argument("--speed", type=float, default=10, help="generations per second")
-        p.add_argument("--density", type=float, default=0.3, help="random seed fill ratio")
+        p.add_argument("--speed", type=Number(float, 0.1, 100), default=10,
+                       help="generations per second, 0.1-100")
+        p.add_argument("--density", type=Number(float, 0, 1), default=0.3,
+                       help="random seed fill ratio, 0-1")
         p.add_argument("--pattern", choices=["random", *PATTERNS], default="random")
-        p.add_argument("--linger", type=float, default=2.0,
-                       help="seconds to show a settled board before reseeding")
+        p.add_argument("--linger", type=Number(float, 0, 3600), default=2.0,
+                       help="seconds to show a settled board before reseeding, 0-3600")
 
     def __init__(self, width, height, args):
         self.w, self.h = width, height

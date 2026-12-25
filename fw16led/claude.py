@@ -3,8 +3,8 @@
 Two sources: `claude -p "/usage"`, run in the background while dash is running,
 and the file written by `fw16led claude-statusline` from Claude Code's status
 line data. `ClaudeUsage` chooses between them. It hands out `LimitState`s, so a
-reader for another agent only has to offer the same `start`, `reload` and
-`limits` methods. fw16led never touches a login token.
+reader for another agent only has to offer the same `start`, `stop`, `reload`
+and `limits` methods. fw16led never touches a login token.
 """
 import atexit
 import datetime
@@ -305,21 +305,34 @@ class ClaudeUsage:
         self.warned = False
         self.saved = {}
         self.lock = threading.Lock()
+        self.stopped = None     # the Event that ends the running checks
         self.reload()
 
     def start(self):
-        """Check now and every CHECK_EVERY seconds, in the background."""
-        threading.Thread(target=self._run, name="claude-usage", daemon=True).start()
+        """Check now and every CHECK_EVERY seconds, in the background. Does
+        nothing if that is already so."""
+        if self.stopped is not None:
+            return
+        self.stopped = threading.Event()
+        with self.lock:
+            self.current = set()    # an earlier check's result is no longer current
+        threading.Thread(target=self._run, args=(self.stopped,), name="claude-usage",
+                         daemon=True).start()
 
-    def _run(self):
-        pause = threading.Event()
-        while True:
+    def stop(self):
+        """End the regular checks. One already running finishes."""
+        if self.stopped is not None:
+            self.stopped.set()
+            self.stopped = None
+
+    def _run(self, stopped):
+        while not stopped.is_set():
             began = time.monotonic()
             try:
                 self.check()
             except Exception as e:      # never let one bad check end the checking
                 print(f"fw16led: Claude usage check failed: {e!r}", file=sys.stderr)
-            pause.wait(max(1.0, CHECK_EVERY - (time.monotonic() - began)))
+            stopped.wait(max(1.0, CHECK_EVERY - (time.monotonic() - began)))
 
     def check(self):
         """Run `/usage` once and take in the result (blocks)."""
