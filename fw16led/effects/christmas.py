@@ -9,6 +9,7 @@ import math
 import random
 
 from ..font import FONT
+from ..options import Number
 from ..panels import H, W_PANEL
 
 # S = star, T = tree, B = trunk. Sits at the bottom of the left panel.
@@ -65,7 +66,8 @@ class Christmas:
 
     @classmethod
     def add_args(cls, p):
-        p.add_argument("--snow", type=float, default=1.0, help="snowfall intensity multiplier")
+        p.add_argument("--snow", type=Number(float, 0, 100), default=1.0,
+                       help="snowfall intensity multiplier, 0-100")
 
     def __init__(self, width, height, args):
         self.width = width

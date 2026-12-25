@@ -10,7 +10,25 @@ write the `## [x.y.z] - YYYY-MM-DD` heading before tagging `vx.y.z`.
 
 ## [Unreleased]
 
+### Breaking changes
+
+- Out-of-range option values are now an error instead of being silently
+  adjusted or crashing: `--fps` 1-240, `--brightness` 0-255, `--duration`
+  1-86400, `--alert-temp` 0-150, `--alert-battery` 0-100, `rain --density` and
+  `--speed` 0-100, `christmas --snow` 0-100, `life --speed` 0.1-100, `life
+  --density` 0-1 and `life --linger` 0-3600. Values that are not finite numbers
+  and an empty `--port` are rejected too.
+
 ### Added
+
+- A JSON settings file (`~/.config/fw16led/config.json`, or `--config FILE`)
+  for the shared options and those of each effect; the command line overrides
+  it.
+- `fw16led config init` writes a starter settings file and `fw16led config
+  path` prints its location.
+- A running effect reloads the settings file when it changes: `dash` at the end
+  of the current screen or after 20 seconds, the other effects with a fade.
+- `--no-swap` and `--no-12h`.
 
 - dash screen `claude`: how much of the Claude 5-hour and weekly limits is used,
   and the time until they reset.
@@ -22,6 +40,8 @@ write the `## [x.y.z] - YYYY-MM-DD` heading before tagging `vx.y.z`.
 - `claude` is last in the default dash rotation. dash therefore starts Claude
   Code (`claude -p "/usage"`) every 5 minutes, which contacts Anthropic; leave
   `claude` out of `--screens` to turn that off.
+- A serial device that cannot be opened is reported in one line instead of a
+  traceback.
 
 ### Fixed
 

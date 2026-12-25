@@ -2,6 +2,8 @@
 import math
 import random
 
+from ..options import Number
+
 
 class Drop:
     def __init__(self, height, speed_mul, initial=False):
@@ -22,8 +24,10 @@ class MatrixRain:
 
     @classmethod
     def add_args(cls, p):
-        p.add_argument("--density", type=float, default=1.0, help="how often new drops spawn")
-        p.add_argument("--speed", type=float, default=1.0, help="fall speed multiplier")
+        p.add_argument("--density", type=Number(float, 0, 100), default=1.0,
+                       help="how often new drops spawn, 0-100")
+        p.add_argument("--speed", type=Number(float, 0, 100), default=1.0,
+                       help="fall speed multiplier, 0-100")
 
     def __init__(self, width, height, args):
         self.w, self.h = width, height
