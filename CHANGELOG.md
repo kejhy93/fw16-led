@@ -10,7 +10,7 @@ write the `## [x.y.z] - YYYY-MM-DD` heading before tagging `vx.y.z`.
 
 ## [Unreleased]
 
-## [0.1.0] - 2026-12-06
+## [0.1.0] - 2026-12-25
 
 First release.
 
