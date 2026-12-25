@@ -113,23 +113,35 @@ def explicit_options(argv):
 
 def print_with_path(path, before=""):
     """Print `before` and `path` with the bytes of the path as they are: a file
-    name need not be valid text."""
-    sys.stdout.flush()
-    sys.stdout.buffer.write(before.encode() + os.fsencode(path) + b"\n")
-    sys.stdout.buffer.flush()
+    name need not be valid text. Does nothing if stdout is closed; raises
+    OSError if it cannot be written."""
+    out = sys.stdout
+    if out is None:
+        return
+    try:
+        out.buffer.write(before.encode() + os.fsencode(path) + b"\n")
+        out.buffer.flush()
+    except OSError:
+        # what is still buffered would fail again, loudly, when Python exits
+        os.dup2(os.open(os.devnull, os.O_WRONLY), out.fileno())
+        raise
 
 
 def run_config(args):
     path = settings.find_path(args.config)
     path = os.path.abspath(path) if path else path
-    if args.action == "path":
-        print_with_path(path)
-        return
+    done = ""
     try:
-        settings.init(path, EFFECTS)
+        if args.action == "init":
+            settings.init(path, EFFECTS)
+            done = f"wrote {path}, but "    # an error below must not hide that
+            print_with_path(path, "Wrote ")
+        else:
+            print_with_path(path)
     except settings.SettingsError as e:
         sys.exit(f"fw16led: {e}")
-    print_with_path(path, "Wrote ")
+    except OSError as e:
+        sys.exit(f"fw16led: {done}cannot write to standard output: {e.strerror}")
 
 
 def off_ports(args, parser):
