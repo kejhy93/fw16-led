@@ -8,16 +8,21 @@ standard library only.
 fw16led rain        [--density 1.0] [--speed 1.0]
 fw16led christmas   [--snow 1.0]
 fw16led life        [--speed 10] [--density 0.3] [--pattern random|glider|rpent|acorn|lwss|pulsar] [--linger 2]
-fw16led dash        [--screens digital,cpu,ram,temp,gpu,binary,fan,net,bat] [--duration 15]
+fw16led dash        [--screens digital,cpu,ram,temp,gpu,binary,fan,net,bat,claude] [--duration 15]
                     [--transition slide|fade|none] [--no-titles] [--12h]
                     [--alert-temp 0] [--alert-battery 10]
 fw16led off
+fw16led claude-statusline   # for Claude Code, see "Claude limits"
 ```
 
 ### dash
 
-Rotates through clock and hardware screens (default brightness 120, 15 s per screen). Hardware screens open with a title card
-(CPU, RAM, ...) and show two numbers in the top rows (left | right):
+Rotates through clock, hardware and Claude limit screens (default brightness 120, 15 s per screen). All but the clocks open
+with a title card (CPU, RAM, ...), and most show two numbers in the top rows (left | right).
+
+**By default dash starts Claude Code**, if it is installed, to read your subscription limits;
+Claude Code contacts Anthropic. Leave `claude` out of `--screens` to turn that off (see
+[Claude limits](#claude-limits)).
 
 | screen    | shows                                                        | header              |
 |-----------|--------------------------------------------------------------|---------------------|
@@ -30,6 +35,7 @@ Rotates through clock and hardware screens (default brightness 120, 15 s per scr
 | `fan`     | rotors spinning at the real fan RPM, with airflow            | RPM/100 per fan     |
 | `net`     | download falls down the left, upload rises on the right      | arrow + B/K/M/G     |
 | `bat`     | battery icon (pulses when charging, blinks when low) + %     |                     |
+| `claude`  | embers for the Claude 5-hour (left) and weekly (right) limit, with the time to reset (title card `AI`) | % used / % used |
 
 ¹ More than 16 threads are averaged in 16 groups of neighbouring threads, one bar each.
 ² A rolling history of the last 11 s of samples. The dGPU only has readings while
@@ -481,6 +487,52 @@ Battery icon on the left (a bright band travels up while charging, the fill blin
 
 </details>
 
+<details>
+<summary>`claude`, 5-hour limit 41 % (resets in 1 h 50 min), weekly 75 % (in 6 days 4 hours)</summary>
+
+The higher the pile of embers, the more of the limit is used; sparks rise from its top. The two
+bottom lines count down to the reset: hours over minutes (`1H` `50`), or from 24 hours up, days over
+hours (`6D` `04`). From 10 to 23 hours the minutes do not fit, so only the hours are shown (`23` `H`).
+
+```
+  ██  ██    ██     │   ██████  ██████
+  ██  ██  ████     │       ██  ██
+  ██████    ██     │     ██    ██████
+      ██    ██     │     ██        ██
+      ██  ██████   │     ██    ██████
+                   │
+                   │
+                   │
+                   │
+                   │ ░░▓▓░░  ░░░░    ░░
+                   │ ██░░██░░▓▓██░░▓▓██
+                   │ ▓▓░░▓▓▓▓▓▓▓▓██████
+                   │ ██▓▓░░██▓▓▓▓░░████
+    ██             │ ░░░░▓▓▓▓██▓▓██░░▓▓
+██░░               │ ████▓▓██░░░░▓▓░░░░
+▓▓██▓▓  ▓▓██    ██ │ ▓▓██░░░░▓▓▓▓░░▓▓░░
+░░▓▓░░▓▓░░░░▓▓▓▓██ │ ░░▓▓▓▓██▓▓░░░░▓▓░░
+░░░░▓▓░░██░░▓▓░░██ │ ░░░░░░▓▓██░░░░▓▓▓▓
+██▓▓░░▓▓░░▓▓██▓▓██ │ ▓▓▓▓▓▓░░▓▓░░██▓▓██
+░░▓▓██▓▓▓▓░░░░▓▓░░ │ ████░░░░░░▓▓░░██░░
+██░░▓▓██░░▓▓▓▓░░░░ │ ░░░░██░░░░░░░░░░░░
+▓▓░░██▓▓▓▓▓▓▓▓░░▓▓ │ ▓▓▓▓▓▓▓▓▓▓▓▓░░▓▓▓▓
+                   │
+    ██    ██  ██   │   ██████  ████
+  ████    ██  ██   │   ██      ██  ██
+    ██    ██████   │   ██████  ██  ██
+    ██    ██  ██   │   ██  ██  ██  ██
+  ██████  ██  ██   │   ██████  ████
+                   │
+  ██████  ██████   │   ██████  ██  ██
+  ██      ██  ██   │   ██  ██  ██  ██
+  ██████  ██  ██   │   ██  ██  ██████
+      ██  ██  ██   │   ██  ██      ██
+  ██████  ██████   │   ██████      ██
+```
+
+</details>
+
 `--screens cpu` keeps a single screen. `--alert-temp N` jumps to `temp` while the CPU is at
 or above N C, and `--alert-battery N` jumps to `bat` when discharging at or below N %. When the alert
 clears, the screen it interrupted comes back. An alert holds through up to 3 s of
@@ -492,6 +544,61 @@ awake dGPU from suspending.)
 
 dash is laid out for two modules (left half / right half of each screen). With a
 single module only the left half of each screen is shown.
+
+#### Claude limits
+
+The `claude` screen shows how much of a Claude subscription's two limits is used: the 5-hour
+limit on the left module and the weekly limit (all models) on the right. With a single module
+only the 5-hour limit is visible. It is last in the default rotation; use it elsewhere with
+`--screens digital,claude,bat`, or alone with `--screens claude`.
+
+| panel shows | meaning |
+|---|---|
+| percentage, embers, countdown | how much is used and how long until the reset |
+| no percentage, full pulsing embers, countdown | the limit is used up (100 %) |
+| `0` without a countdown | nothing used, or the reset time has passed |
+| `--`, nothing else | no data |
+
+**Where the numbers come from.** While `claude` is in the rotation, dash runs
+`claude --safe-mode -p "/usage" --no-session-persistence` in the background when it starts and
+then every 5 minutes. This starts Claude Code, which contacts Anthropic; it sends no prompt to a
+model. `--safe-mode` keeps your plugins, hooks and MCP servers out of it, and fw16led never
+handles your login token. Leave `claude` out of `--screens` to turn this off, for example
+`--screens digital,cpu,ram,temp,gpu,binary,fan,net,bat`.
+
+`--` usually means that Claude Code is not installed or not on the `PATH` of the process running
+dash, that it is not signed in with a subscription, or that the first check has not finished yet.
+None of these prints a message. A limit you have not used shows `0`, not `--`. If the text of
+`/usage` cannot be read, dash prints one message saying that its format may have changed: it is
+meant for people, and using it this way was not found in Claude Code's documentation.
+
+**Fallback (optional).** Claude Code passes the limits to its
+[status line command](https://code.claude.com/docs/en/statusline).
+`fw16led claude-statusline` reads that data, saves the limits in
+`~/.local/state/fw16led/claude-limits.json` (or under `$XDG_STATE_HOME`) and prints a line such
+as `5h 7% · week 41%` for Claude Code to show. It does not use the modules. Add this to
+`~/.claude/settings.json` (use the full path to `fw16led` if it is not on your `PATH`):
+
+```json
+{
+  "statusLine": {"type": "command", "command": "fw16led claude-statusline"}
+}
+```
+
+To keep a status line you already have, point `statusLine` at a small script that passes the data
+to both, and make it executable (`chmod +x`):
+
+```sh
+#!/bin/sh
+input=$(cat)
+printf '%s' "$input" | fw16led claude-statusline >/dev/null   # save the limits
+printf '%s' "$input" | ~/.claude/my-statusline.sh             # your current status line command
+```
+
+The saved limits are only updated while a normal Claude Code chat is open. dash uses them when
+`/usage` fails or cannot be read, if they are newer than its own last good reading. Until a limit's
+reset time, the last reading is shown however old it is; after it, `0` (or `--` if `/usage` is
+failing and nothing is saved).
 
 Shared options (after the effect name): `--fps`, `--brightness 0-255`,
 `--swap` (flip left/right), `--port /dev/ttyACMx` (repeat for left then right).
@@ -590,6 +697,7 @@ artifact (kept for 7 days), without creating a release.
 - `fw16led/effects/`: one module per effect, registered in `effects/__init__.py`.
   `dash/` is a package: `sensors.py` (/proc and /sys readings), `screens.py`,
   `draw.py` (canvas helpers) and the scheduler in `__init__.py`
+- `fw16led/claude.py`: Claude limit readers (`/usage`, the status line file) and `claude-statusline`
 - `fw16led/font.py`: the 3x5 pixel font shared by the effects
 - `fw16led/__main__.py`: CLI and frame loop
 - `archive/`: the original standalone scripts

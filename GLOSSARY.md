@@ -29,13 +29,27 @@ A short screen showing the name of the screen that follows it.
 _Avoid_: title screen, label, intro
 
 **Rotation**:
-The ordered list of screens the dash effect cycles through, together with the rules for what is on the panels at any moment: dwell time, title cards, alerts and transitions.
+The ordered list of screens the dash effect cycles through, together with the rules for what is on the panels at any moment: dwell time, title cards, alerts, notices and transitions.
 _Avoid_: playlist, schedule, scheduler, carousel
 
 **Alert**:
 A condition (CPU too hot, battery low) that interrupts the rotation and holds its screen on the panels while it lasts.
 _Avoid_: warning, alarm, notification
 
+**Notice**:
+A one-time showing of a screen outside its turn because something was reached (a limit nearly used up). Unlike an alert, it does not hold: the rotation resumes after the screen's normal dwell time.
+_Avoid_: alert, notification, reminder
+
 **Transition**:
 The animated change from one screen or title card to the next.
 _Avoid_: animation, effect
+
+## Claude
+
+**Limit**:
+How much Claude use the subscription allows in one period. There are two: the 5-hour limit and the weekly limit.
+_Avoid_: quota, session limit, rate limit
+
+**Reset**:
+The moment a limit's period ends and its usage returns to zero.
+_Avoid_: refresh, renewal, expiry

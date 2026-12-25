@@ -3,11 +3,17 @@
     fw16led rain [--density 1.0] [--speed 1.0]
     fw16led christmas [--snow 1.0]
     fw16led life [--speed 10] [--pattern acorn]
-    fw16led dash [--screens digital,cpu,ram,temp,gpu,binary,fan,net,bat] [--duration 15]
+    fw16led dash [--screens digital,cpu,ram,temp,gpu,binary,fan,net,bat,claude] [--duration 15]
     fw16led off
+    fw16led claude-statusline
 
 Shared options (after the effect name): --fps, --brightness, --swap, --port.
 fw16led --version prints the version.
+
+The `claude` screen of dash (in the default rotation) starts Claude Code
+(`claude -p "/usage"`) every 5 minutes, which contacts Anthropic; leave it out of
+--screens to turn that off. `claude-statusline` does not use the modules: set it
+as Claude Code's status line command to save the limits as a fallback.
 """
 import argparse
 import signal
@@ -15,6 +21,7 @@ import sys
 import time
 
 from . import __version__
+from .claude import run_statusline
 from .effects import EFFECTS
 from .panels import Display, find_panels
 
@@ -38,11 +45,17 @@ def build_parser():
         p.set_defaults(**cls.defaults)
 
     sub.add_parser("off", help="blank the modules", parents=[common])
+    sub.add_parser("claude-statusline",
+                   help="save the Claude limits from Claude Code's status line data on stdin")
     return ap
 
 
 def main(argv=None):
     args = build_parser().parse_args(argv)
+
+    if args.effect == "claude-statusline":   # no modules needed
+        run_statusline()
+        return
 
     paths = args.port or find_panels()
     if not paths:

@@ -10,6 +10,19 @@ write the `## [x.y.z] - YYYY-MM-DD` heading before tagging `vx.y.z`.
 
 ## [Unreleased]
 
+### Added
+
+- dash screen `claude`: how much of the Claude 5-hour and weekly limits is used,
+  and the time until they reset.
+- `fw16led claude-statusline`: a Claude Code status line command that saves the
+  limits, as a fallback for the `claude` screen.
+
+### Changed
+
+- `claude` is last in the default dash rotation. dash therefore starts Claude
+  Code (`claude -p "/usage"`) every 5 minutes, which contacts Anthropic; leave
+  `claude` out of `--screens` to turn that off.
+
 ## [0.1.0] - 2026-12-25
 
 First release.
