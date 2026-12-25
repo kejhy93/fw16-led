@@ -91,6 +91,7 @@ class Dash:
         self.unavailable = 0.0  # seconds the active alert's reading has been missing
         self.since_sample = 0.0
         self.waiting = None    # (args, due, applied) of a reload not yet done
+        self.interrupted = None  # (rotation, index) at the first reload behind an alert
 
     def configure(self, args):
         """Take the options from `args`; return the screen names of the rotation."""
@@ -123,8 +124,9 @@ class Dash:
                 and self.elapsed >= self.duration)
 
     def apply_reload(self):
-        """Switch to the waiting options. The sensors and the screens stay, so
-        graphs keep their history."""
+        """Switch to the waiting options and return the (rotation, index) it
+        continued from. The sensors and the screens stay, so graphs keep their
+        history."""
         args, _, applied = self.waiting
         self.waiting = None
         old, names = self.order, self.configure(args)
@@ -137,9 +139,13 @@ class Dash:
                 claude.usage.start()
             else:
                 claude.usage.stop()
-        self.idx = position_after(old, self.idx, names)
+        # Behind an alert the rotation has not moved on, so further reloads there
+        # continue from the same place and skip no screen that was never shown.
+        origin = self.interrupted or (old, self.idx)
+        self.idx = position_after(*origin, names)
         self.order = names
         applied()
+        return origin
 
     # -- scheduling
     def show(self, screen):
@@ -198,15 +204,18 @@ class Dash:
             return
         alert = self.alert(dt)
         if self.reload_now(alert):
-            self.apply_reload()
+            origin = self.apply_reload()
             alert = self.alert(0)   # the new options may start or end one
-            if alert is None:       # come in with a transition
+            if alert is not None:
+                self.interrupted = origin
+            else:       # come in with a transition
                 self.show(self.screens[self.order[self.idx]])
                 return
         if alert is not None:
             if alert is not self.target:
                 self.show(alert)
             return  # hold on the alert screen while it lasts
+        self.interrupted = None     # the rotation goes on
         scheduled = self.screens[self.order[self.idx]]
         if self.target is not scheduled:
             self.show(scheduled)  # alert ended: resume the screen it interrupted
