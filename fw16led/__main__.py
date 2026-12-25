@@ -111,17 +111,25 @@ def explicit_options(argv):
     return given
 
 
+def print_with_path(path, before=""):
+    """Print `before` and `path` with the bytes of the path as they are: a file
+    name need not be valid text."""
+    sys.stdout.flush()
+    sys.stdout.buffer.write(before.encode() + os.fsencode(path) + b"\n")
+    sys.stdout.buffer.flush()
+
+
 def run_config(args):
     path = settings.find_path(args.config)
     path = os.path.abspath(path) if path else path
     if args.action == "path":
-        print(path)
+        print_with_path(path)
         return
     try:
         settings.init(path, EFFECTS)
     except settings.SettingsError as e:
         sys.exit(f"fw16led: {e}")
-    print(f"Wrote {path}")
+    print_with_path(path, "Wrote ")
 
 
 def off_ports(args, parser):
