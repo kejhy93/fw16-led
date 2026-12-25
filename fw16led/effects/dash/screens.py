@@ -3,8 +3,10 @@ reading and the right panel for its partner, mirrored around the keyboard."""
 import datetime
 import math
 import random
+import time
 from collections import deque
 
+from ...claude import ClaudeUsage
 from .draw import (BODY, COLUMN_BOTTOM, PANEL_W, approach, big_digits, blank, clamp01, col,
                    header, labelled_column, put, seconds_bar, stacked, text, two_digits, vbar)
 from .sensors import AMBIENT, CPU, DGPU, GPU_TEMP, IGPU, NVME
@@ -400,5 +402,110 @@ class Battery(Screen):
         return c
 
 
+def countdown(seconds):
+    """Two lines for the time to a reset, always with a unit letter: "6D" "04"
+    (days, hours) or "3H" "24" (hours, minutes). From 10 to 23 hours the minutes
+    do not fit: "23" " H". Rounded up to the minute."""
+    minutes = max(0, math.ceil(seconds / 60))
+    hours = minutes // 60
+    if hours >= 24:
+        return f"{min(9, hours // 24)}D", f"{hours % 24:02d}"
+    if hours >= 10:
+        return str(hours), " H"
+    return f"{hours}H", f"{minutes % 60:02d}"
+
+
+class Embers:
+    """Glowing pile in the middle of one panel, as high as the limit is used,
+    with sparks rising from its top."""
+
+    ROWS = 16          # BODY .. BODY + ROWS - 1
+
+    def __init__(self):
+        self.level, self.used_up, self.present = 0.0, False, False
+        self.sparks = []   # [x, rows above the floor, speed]
+        # (phase, speed) of each ember's flicker
+        self.cells = [[(random.uniform(0, 2 * math.pi), random.uniform(1.5, 4.0))
+                       for _ in range(self.ROWS)] for _ in range(PANEL_W)]
+
+    def surface(self, x, t):
+        """Height of the pile in rows at column `x`: uneven, except empty or full."""
+        rows = self.level * self.ROWS
+        uneven = clamp01(min(rows, self.ROWS - rows) / 2)
+        return max(0.6, rows + uneven * 0.8 * math.sin(x * 1.7 + 0.4 * math.sin(t * 0.7 + x)))
+
+    def update(self, dt, used):
+        """`used`: percent, or None for no data."""
+        self.present = bool(used)     # nothing to show at 0 % or without data
+        self.used_up = self.present and used >= 100
+        if not self.present:
+            self.level, self.sparks = 0.0, []
+            return
+        self.level = 1.0 if self.used_up else approach(self.level, used / 100, dt, 3)
+        for s in self.sparks:
+            s[1] += s[2] * dt
+        self.sparks = [s for s in self.sparks if s[1] < self.ROWS] if not self.used_up else []
+        top = self.level * self.ROWS
+        if not self.used_up and top < self.ROWS - 1 and random.random() < dt * (0.7 + 3 * self.level):
+            self.sparks.append([random.randrange(PANEL_W), top, random.uniform(4, 8)])
+
+    def render(self, c, x0, t):
+        if not self.present:
+            return
+        floor = BODY + self.ROWS - 1
+        pulse = 0.5 + 0.5 * math.sin(t * 2 * math.pi * 0.8)
+        for x in range(PANEL_W):
+            surf = self.ROWS if self.used_up else self.surface(x, t)
+            for i in range(self.ROWS):
+                fill = clamp01(surf - i)
+                if not fill:
+                    break
+                phase, speed = self.cells[x][i]
+                flicker = 0.5 + 0.5 * math.sin(t * speed + phase)
+                if self.used_up:
+                    v = (0.3 + 0.7 * pulse) * (0.75 + 0.25 * flicker)
+                else:
+                    v = 0.35 + 0.4 * flicker ** 2 + (0.25 if surf - i < 1.5 else 0.0)
+                put(c, x0 + x, floor - i, v * fill)
+        for x, pos, _ in self.sparks:
+            above = pos - self.surface(x, t)
+            if above >= 0:
+                put(c, x0 + x, floor - int(pos), max(0.3, 1.0 - above / 10))
+
+
+class Claude(Screen):
+    """Claude limits: 5-hour on the left panel, weekly on the right."""
+
+    title = "AI"
+
+    def __init__(self, dash):
+        super().__init__(dash)
+        self.usage = ClaudeUsage()
+        self.usage.start()     # only screens in the rotation are constructed
+        self.embers = Embers(), Embers()
+
+    def sampled(self):
+        self.usage.reload()
+
+    def update(self, dt):
+        for embers, limit in zip(self.embers, self.usage.limits(time.time())):
+            embers.update(dt, limit.used)
+
+    def render(self, t):
+        c, now = blank(self.w, self.h), time.time()
+        for panel, (embers, limit) in enumerate(zip(self.embers, self.usage.limits(now))):
+            if limit.used is None:
+                header(c, panel, "--")
+                continue
+            if limit.used < 100:
+                header(c, panel, two_digits(min(99, int(limit.used + 1e-6))))  # 99.6 is not used up
+            embers.render(c, col(panel, 0), t)
+            if limit.used > 0 and limit.resets_at is not None:
+                for y, line in zip((self.h - 11, self.h - 5), countdown(limit.resets_at - now)):
+                    text(c, line, col(panel, 1), y)
+        return c
+
+
 SCREENS = {"digital": Digital, "binary": Binary, "cpu": Cpu, "ram": Ram, "temp": Temp,
-           "gpu": Gpu, "fan": Fan, "net": Net, "bat": Battery}
+           "gpu": Gpu, "fan": Fan, "net": Net, "bat": Battery,
+           "claude": Claude}

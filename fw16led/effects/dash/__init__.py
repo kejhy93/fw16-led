@@ -7,6 +7,9 @@ The discrete GPU is only read while a screen that shows it (gpu, temp) is on the
 panels, and only if it is already awake, so the dashboard never wakes it. While
 one of those screens is shown, polling it every 0.5 s may keep an awake dGPU from
 suspending.
+
+The claude screen starts `claude` in the background (see fw16led/claude.py), only
+when it is in the rotation.
 """
 import argparse
 
@@ -16,12 +19,12 @@ from .sensors import SAMPLE_EVERY, Sensors
 TRANS_TIME = 0.45    # seconds per transition
 TITLE_TIME = 1.0     # seconds a title card is held
 ALERT_HOLD = 3.0     # seconds an alert holds while its reading is unavailable
-DEFAULT_SCREENS = "digital,cpu,ram,temp,gpu,binary,fan,net,bat"
+DEFAULT_SCREENS = "digital,cpu,ram,temp,gpu,binary,fan,net,bat,claude"
 
 
 class Dash:
     name = "dash"
-    help = "rotating clock + system monitor (CPU, RAM, temps, GPU, fans, network, battery)"
+    help = "rotating clock + system monitor (CPU, RAM, temps, GPU, fans, network, battery, Claude)"
     defaults = {"fps": 30, "brightness": 120}
 
     @classmethod
